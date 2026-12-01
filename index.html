@@ -414,6 +414,220 @@
       color: var(--muted);
       font-size: 0.82rem;
     }
+
+    /* ---------- Serie categórica (validada contra --surface en modo oscuro) ---------- */
+    :root {
+      --s1: #338ced;
+      --s2: #e76624;
+      --s3: #00a888;
+      --s4: #d28e05;
+      --st-good: #0aac23;
+      --st-warning: #fbb315;
+      --st-critical: #dc3c3d;
+      --grid: #1e2a42;
+      --axis: #34425e;
+    }
+
+    [hidden] { display: none !important; }
+
+    .card.clickable { cursor: pointer; }
+    .card-cta {
+      font-size: 0.72rem;
+      color: var(--cyan);
+      text-align: right;
+    }
+
+    /* ---------- Vista de detalle ---------- */
+    #detail { display: flex; flex-direction: column; gap: 16px; margin-bottom: 18px; }
+    #detail[hidden] { display: none; }
+
+    .detail-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .detail-head h2 { margin: 0; font-size: 1.25rem; font-weight: 700; }
+    .detail-head p { margin: 2px 0 0; font-size: 0.78rem; color: var(--muted); }
+    .detail-head .grow { flex: 1; min-width: 240px; }
+    .back-btn {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font: inherit;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .back-btn:hover { border-color: var(--cyan); }
+    .refresh-note { font-size: 0.72rem; color: var(--muted); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-grid .kpi:last-child:not(.hero) { grid-column: span 2; }
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-grid .kpi.hero { grid-row: auto; grid-column: 1 / -1; }
+      .kpi-grid .kpi:last-child:not(.hero) { grid-column: auto; }
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-height: 104px;
+    }
+    .kpi-label { font-size: 0.74rem; color: var(--muted); }
+    .kpi-value { font-size: 1.55rem; font-weight: 650; line-height: 1.15; }
+    .kpi.hero { grid-row: span 2; justify-content: center; }
+    .kpi.hero .kpi-value { font-size: 3rem; }
+    .kpi-sub { font-size: 0.72rem; color: var(--muted); }
+    .st {
+      align-self: flex-start;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text);
+      padding: 2px 8px 2px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .st i {
+      width: 14px; height: 14px; border-radius: 50%;
+      display: inline-grid; place-items: center;
+      font-style: normal; font-size: 0.6rem; color: #0b0b0b;
+    }
+    .st-good i { background: var(--st-good); color: #fff; }
+    .st-warning i { background: var(--st-warning); }
+    .st-critical i { background: var(--st-critical); color: #fff; }
+
+    .dgrid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 1100px) { .dgrid { grid-template-columns: 1fr; } }
+
+    .dcard {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+    .dcard.full { grid-column: 1 / -1; }
+    .dcard-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+    .dcard-head h3 { margin: 0; font-size: 0.92rem; font-weight: 650; }
+    .dcard-head p { margin: 3px 0 0; font-size: 0.72rem; color: var(--muted); }
+    .tbl-toggle {
+      flex: none;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px 9px;
+      font: inherit;
+      font-size: 0.7rem;
+      cursor: pointer;
+    }
+    .tbl-toggle:hover { color: var(--text); }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.74rem; color: var(--text); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+
+    .chart { width: 100%; min-height: 40px; }
+    .chart svg { display: block; overflow: visible; }
+    .chart .grid { stroke: var(--grid); stroke-width: 1; }
+    .chart .baseline { stroke: var(--axis); stroke-width: 1; }
+    .chart .tick { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+    .chart .hit { cursor: default; }
+    .chart .hit:hover { fill: rgba(148, 163, 184, 0.07); }
+
+    /* Barra segmentada alta */
+    .segrow { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; align-items: center; }
+    .segrow-label { font-size: 0.76rem; color: var(--muted); }
+    .segrow-total { font-size: 0.8rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .segbar { display: flex; gap: 2px; height: 28px; }
+    .segbar .seg {
+      border-radius: 4px;
+      min-width: 0;
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 650;
+      display: flex;
+      align-items: center;
+      padding-left: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .segbar .empty { flex: 1; border-radius: 4px; background: var(--surface-2); }
+
+    /* Barras horizontales */
+    .hbars { display: flex; flex-direction: column; gap: 9px; }
+    .hbar-top { display: flex; justify-content: space-between; gap: 10px; font-size: 0.78rem; }
+    .hbar-top b { font-weight: 650; font-variant-numeric: tabular-nums; }
+    .hbar-track { height: 8px; margin-top: 4px; }
+    .hbar-fill { height: 100%; border-radius: 0 4px 4px 0; background: var(--s1); min-width: 2px; }
+    .hbar-sub { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+
+    /* Tablas */
+    .tbl-wrap { overflow-x: auto; }
+    .dtable { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
+    .dtable th {
+      text-align: left;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .dtable td { padding: 6px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.07); }
+    .dtable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .dtable td.key { white-space: nowrap; }
+    .dtable td.key .sw { margin-right: 6px; vertical-align: -1px; }
+    .empty-note { font-size: 0.76rem; color: var(--muted); padding: 8px 0; }
+
+    .notes {
+      font-size: 0.72rem;
+      color: var(--muted);
+      line-height: 1.55;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+
+    /* Tooltip */
+    #tip {
+      position: fixed;
+      z-index: 50;
+      pointer-events: none;
+      background: #0a1020;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 0.74rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      max-width: 280px;
+    }
+    #tip[hidden] { display: none; }
+    .tip-title { color: var(--muted); margin-bottom: 4px; }
+    .tip-row { display: flex; align-items: center; gap: 7px; }
+    .tip-row b { font-variant-numeric: tabular-nums; }
+    .tip-row span { color: var(--muted); }
+    .tip-key { width: 12px; height: 2px; border-radius: 1px; flex: none; }
   </style>
 </head>
 <body>
@@ -443,6 +657,8 @@
 
     <section class="cards-grid" id="cards"></section>
 
+    <section id="detail" hidden></section>
+
     <section class="workspace">
       <div class="card">
         <div class="panel-title">
@@ -462,10 +678,31 @@
     </section>
   </div>
 
+  <div id="tip" hidden></div>
+
   <script>
     let selectedService = "ALL";
     let latestSnapshot = null;
+    let detailData = null;
+    let detailTimer = null;
 
+    const SERVICES = ["dbagg-dbagg-1", "ventasgg-sales-bot", "hcvrp-hcvrp-1"];
+    const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+    const TIER_KEYS = ["atajo", "jev", "jev_openai", "openai"];
+    const TIER_LABELS = {
+      atajo: "Atajo (sin modelo)",
+      jev: "Solo JEV",
+      jev_openai: "JEV + OpenAI",
+      openai: "OpenAI (fallback)",
+    };
+    const TIER_SHORT = { atajo: "Atajo", jev: "Solo JEV", jev_openai: "JEV+OpenAI", openai: "Fallback" };
+    const STATUS = {
+      good: { icon: "✓", label: "OK" },
+      warning: { icon: "!", label: "Atención" },
+      critical: { icon: "✕", label: "Crítico" },
+    };
+
+    // ---------- formato ----------
     // Docker manda RFC3339 con nanosegundos; se recorta a ms y se muestra en hora local.
     const parseTs = (iso) => {
       if (!iso) return null;
@@ -482,7 +719,41 @@
       return `${day} ${time.slice(0, 5)}`;
     };
 
+    const fmtDate = (iso) => {
+      const d = parseTs(iso);
+      return d ? d.toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+    };
+
+    const dayFromKey = (key) => {
+      const [y, m, d] = key.split("-").map(Number);
+      return new Date(y, m - 1, d);
+    };
+
     const fmtNum = (n) => Number(n || 0).toLocaleString("es-MX");
+
+    const fmtUsd = (v) => {
+      if (!v) return "$0";
+      const a = Math.abs(v);
+      if (a >= 1) return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (a < 0.0001) return "<$0.0001";
+      return "$" + v.toFixed(4);
+    };
+
+    function fmtVal(v, fmt) {
+      if (v === null || v === undefined || (typeof v === "number" && isNaN(v))) return "—";
+      switch (fmt) {
+        case "usd": return fmtUsd(v);
+        case "int": return fmtNum(Math.round(v));
+        case "tok": return `${fmtNum(Math.round(v))} tok`;
+        case "pct": return `${Number(v).toLocaleString("es-MX", { maximumFractionDigits: 1 })}%`;
+        case "ms": return `${fmtNum(Math.round(v))} ms`;
+        case "s": return `${Number(v).toFixed(1)} s`;
+        case "min": return v >= 60 ? `${Math.floor(v / 60)} h ${Math.round(v % 60)} min` : `${Math.round(v)} min`;
+        case "num2": return Number(v).toFixed(2);
+        case "ts": return fmtTime(v);
+        default: return String(v);
+      }
+    }
 
     const esc = (v) =>
       String(v ?? "")
@@ -494,6 +765,58 @@
     const statusClass = (st) =>
       st === "running" ? "status-badge status-running" : "status-badge status-reconnecting";
 
+    const statusPill = (st) =>
+      st && STATUS[st] ? `<span class="st st-${st}"><i>${STATUS[st].icon}</i>${STATUS[st].label}</span>` : "";
+
+    // ---------- tooltip (un solo nodo, contenido con textContent) ----------
+    const tip = document.getElementById("tip");
+
+    function showTip(evt, title, rows) {
+      tip.replaceChildren();
+      const h = document.createElement("div");
+      h.className = "tip-title";
+      h.textContent = title;
+      tip.append(h);
+      rows.forEach((r) => {
+        const row = document.createElement("div");
+        row.className = "tip-row";
+        if (r.color) {
+          const k = document.createElement("i");
+          k.className = "tip-key";
+          k.style.background = r.color;
+          row.append(k);
+        }
+        const v = document.createElement("b");
+        v.textContent = r.value;
+        const l = document.createElement("span");
+        l.textContent = r.label;
+        row.append(v, l);
+        tip.append(row);
+      });
+      tip.hidden = false;
+      moveTip(evt);
+    }
+
+    function moveTip(evt) {
+      const pad = 14;
+      const r = tip.getBoundingClientRect();
+      let x = evt.clientX + pad;
+      let y = evt.clientY + pad;
+      if (x + r.width > innerWidth - 8) x = evt.clientX - r.width - pad;
+      if (y + r.height > innerHeight - 8) y = evt.clientY - r.height - pad;
+      tip.style.left = `${x}px`;
+      tip.style.top = `${y}px`;
+    }
+
+    const hideTip = () => { tip.hidden = true; };
+
+    function bindTip(el, title, rows) {
+      el.addEventListener("mouseenter", (e) => showTip(e, title, rows));
+      el.addEventListener("mousemove", moveTip);
+      el.addEventListener("mouseleave", hideTip);
+    }
+
+    // ---------- tarjetas del resumen ----------
     const cardTop = (svc, role) => `
       <div class="card-top">
         <div>
@@ -503,23 +826,21 @@
         <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
       </div>`;
 
+    const cardCta = `<div class="card-cta">Ver detalle →</div>`;
+
     function renderDbAggCard(svc) {
       const db = svc.dbagg || {};
       const c = svc.counters || {};
       const tk = db.tokens_by_provider || {};
       const t = db.tiers || {};
-      const tier = (k) => t[k] || { count: 0, pct: 0, openai_tokens: 0 };
-      const jev = tier("jev_only"), mix = tier("jev_openai"), fb = tier("openai_fallback");
+      const tier = (k) => t[k] || { count: 0, pct: 0, cost: 0 };
 
       const routes = Object.entries(db.routes || {})
         .map(([k, v]) => `${esc(k)} <b>${v}</b>`)
         .join(" · ") || "—";
-      const gaps = Object.entries(db.gaps || {})
-        .map(([k, v]) => `${esc(k)} <b>${v}</b>`)
-        .join(" · ");
 
       return `
-        <article class="card">
+        <article class="card clickable" data-svc="${esc(svc.name)}">
           ${cardTop(svc, "Agentic Pipeline · Ruteo JEV + OpenAI")}
 
           <div class="hero-metric">
@@ -527,35 +848,28 @@
               <div class="hero-label">Tokens OpenAI</div>
               <div class="hero-value">${fmtNum(tk.openai)}</div>
             </div>
-            <div class="hero-sub">Cache hit ${db.openai_cache_pct ?? 0}%<br>JEV ${fmtNum(tk.jev)} tok</div>
+            <div class="hero-sub">Costo ${fmtUsd(db.cost)}<br>Cache hit ${db.openai_cache_pct ?? 0}%</div>
           </div>
 
           <div class="tier-stack">
-            <div class="tier-bar" title="Requests por proveedores usados">
-              <div class="seg-shortcut" style="width:${jev.pct}%"></div>
-              <div class="seg-hybrid" style="width:${mix.pct}%"></div>
-              <div class="seg-openai" style="width:${fb.pct}%"></div>
+            <div class="segbar" style="height:8px">
+              ${TIER_KEYS.map((k, i) =>
+                tier(k).count ? `<div class="seg" style="flex:${tier(k).count} 0 0;background:${SERIES[i]};padding:0"></div>` : ""
+              ).join("") || '<div class="empty"></div>'}
             </div>
-            <div class="tier-legend">
-              <div class="tier-item" title="JEV ruteó y respondió sin llamar a OpenAI">
-                <span><i class="dot" style="background:var(--ok)"></i>Solo JEV</span>
-                <b>${jev.count} · ${jev.pct}%</b>
-              </div>
-              <div class="tier-item" title="JEV ruteó y OpenAI hizo extracción / interpretación">
-                <span><i class="dot" style="background:var(--cyan)"></i>JEV + OpenAI</span>
-                <b>${mix.count} · ${fmtNum(mix.openai_tokens)}t</b>
-              </div>
-              <div class="tier-item" title="Confianza de JEV insuficiente: OpenAI re-ruteó">
-                <span><i class="dot" style="background:var(--warn)"></i>Fallback OpenAI</span>
-                <b>${fb.count} · ${fmtNum(fb.openai_tokens)}t</b>
-              </div>
+            <div class="tier-legend" style="grid-template-columns:repeat(4,1fr)">
+              ${TIER_KEYS.map((k, i) => `
+                <div class="tier-item">
+                  <span><i class="dot" style="background:${SERIES[i]}"></i>${TIER_SHORT[k]}</span>
+                  <b>${tier(k).count} · ${tier(k).pct}%</b>
+                </div>`).join("")}
             </div>
           </div>
 
           <div class="metrics-2x2">
             <div class="mini-box">
               <span>Respondidos / Recibidos</span>
-              <strong>${c["stage:send_ok"] || 0} / ${c["stage:message_accepted"] || 0}</strong>
+              <strong>${c["stage:send_ok"] || 0} / ${(c["stage:message_accepted"] || 0) + (c["stage:voice_accepted"] || 0)}</strong>
             </div>
             <div class="mini-box">
               <span>Respuesta prom / máx</span>
@@ -571,13 +885,8 @@
             </div>
           </div>
 
-          <div class="detail-row">
-            Rutas: ${routes}<br>
-            Aclaraciones <b>${c["answer:needs_clarification"] || 0}</b> ·
-            Cliente no encontrado <b>${c["stage:customer_not_found_retry"] || 0}</b> ·
-            Duplicados ignorados <b>${c["stage:ignored_duplicate_rate_or_length"] || 0}</b>
-            ${gaps ? `<br>Gaps: ${gaps}` : ""}
-          </div>
+          <div class="detail-row">Rutas: ${routes}</div>
+          ${cardCta}
         </article>
       `;
     }
@@ -586,7 +895,7 @@
       const c = svc.counters || {};
       const errs = c.error || 0;
       return `
-        <article class="card">
+        <article class="card clickable" data-svc="${esc(svc.name)}">
           ${cardTop(svc, "Sales Bot · WhatsApp &amp; Graph API")}
 
           <div class="hero-metric">
@@ -599,22 +908,23 @@
 
           <div class="metrics-2x2">
             <div class="mini-box">
+              <span>Mensajes recibidos / enviados</span>
+              <strong>${c.msg_in || 0} / ${c.msg_out || 0}</strong>
+            </div>
+            <div class="mini-box">
+              <span>Webhooks rechazados (firma)</span>
+              <strong>${fmtNum(c.webhook_rejected)}</strong>
+            </div>
+            <div class="mini-box">
               <span>Meta Graph API</span>
               <strong>${c.meta_api || 0} llamadas</strong>
-            </div>
-            <div class="mini-box">
-              <span>HTTP (sin /health)</span>
-              <strong>${c.http || 0} reqs</strong>
-            </div>
-            <div class="mini-box">
-              <span>Warnings</span>
-              <strong>${c.warn || 0}</strong>
             </div>
             <div class="mini-box">
               <span>Última actividad (sin health)</span>
               <strong>${fmtTime(svc.last_activity)}</strong>
             </div>
           </div>
+          ${cardCta}
         </article>
       `;
     }
@@ -624,7 +934,7 @@
       const a = hc.actions || {};
 
       return `
-        <article class="card">
+        <article class="card clickable" data-svc="${esc(svc.name)}">
           ${cardTop(svc, "Route Planner · /rutas API")}
 
           <div class="hero-metric">
@@ -655,10 +965,11 @@
           </div>
 
           <div class="detail-row">
-            Cargas de la app <b>${a.app_load || 0}</b> ·
+            Aperturas de la app <b>${a.app_load || 0}</b> ·
             Otras lecturas API <b>${a.read || 0}</b> ·
             Assets <b>${a.static || 0}</b>
           </div>
+          ${cardCta}
         </article>
       `;
     }
@@ -706,31 +1017,393 @@
       alertBadge.className =
         allAlerts.length > 0 ? "pill alert-pill has-alerts" : "pill alert-pill";
 
-      const services = Object.values(snap.services).filter((s) =>
-        selectedService === "ALL" ? true : s.name === selectedService
-      );
-
-      document.getElementById("cards").innerHTML = services
-        .map((svc) => {
-          if (svc.name === "dbagg-dbagg-1") return renderDbAggCard(svc);
-          if (svc.name === "ventasgg-sales-bot") return renderVentasCard(svc);
-          return renderHcvrpCard(svc);
-        })
-        .join("");
+      if (selectedService === "ALL") {
+        document.getElementById("cards").innerHTML = Object.values(snap.services)
+          .map((svc) => {
+            if (svc.name === "dbagg-dbagg-1") return renderDbAggCard(svc);
+            if (svc.name === "ventasgg-sales-bot") return renderVentasCard(svc);
+            return renderHcvrpCard(svc);
+          })
+          .join("");
+      } else {
+        const badge = document.getElementById("detail-status");
+        const svc = snap.services[selectedService];
+        if (badge && svc) {
+          badge.className = statusClass(svc.status);
+          badge.textContent = svc.status;
+        }
+      }
 
       renderFeed("alerts-feed", "alerts-count-chip", snap.alerts, "Sin alertas críticas.");
       renderFeed("events-feed", "events-count-chip", snap.events, "Esperando eventos...");
     }
 
-    document.querySelectorAll(".filter-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        selectedService = btn.dataset.svc || "ALL";
-        if (latestSnapshot) renderAll(latestSnapshot);
+    // ---------- gráficas ----------
+    function niceTicks(max, n = 4, integer = false) {
+      if (!(max > 0)) return { step: 1, ticks: [0, 1], top: 1 };
+      const raw = max / n;
+      const mag = 10 ** Math.floor(Math.log10(raw));
+      const norm = raw / mag;
+      let step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+      if (integer) step = Math.max(1, step); // conteos: sin marcas fraccionarias
+      const top = Math.ceil(max / step - 1e-9) * step;
+      const ticks = [];
+      for (let v = 0; v <= top + step / 2; v += step) ticks.push(Number(v.toPrecision(12)));
+      return { step, ticks, top };
+    }
+
+    function axisLabel(v, fmt, step) {
+      if (fmt === "usd") {
+        const d = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step) - 1e-9));
+        return "$" + v.toFixed(d);
+      }
+      if (fmt === "pct") return `${v}%`;
+      return v >= 10000 ? `${v / 1000}K` : v.toLocaleString("es-MX");
+    }
+
+    const roundedTop = (x, y, w, h, r, fill) =>
+      `<path fill="${fill}" d="M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z"/>`;
+
+    /**
+     * Columnas (apiladas si hay varias series) con eje Y, crosshair por columna y tooltip.
+     * labels: [{short, long}], series: [{label, values, color}]
+     */
+    function drawColumns(el, { labels, series, fmt, max, labelEvery = 1 }) {
+      const W = Math.max(280, el.clientWidth);
+      const H = 210, padL = 52, padR = 6, padT = 10, padB = 26;
+      const n = labels.length;
+      const totals = labels.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
+      const { ticks, top, step } = niceTicks(max ?? Math.max(0, ...totals), 4, fmt === "int");
+      const slot = (W - padL - padR) / n;
+      const bw = Math.max(2, Math.min(24, slot * 0.68));
+      const y = (v) => padT + (H - padT - padB) * (1 - v / top);
+
+      let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Gráfica de columnas">`;
+      ticks.forEach((t) => {
+        svg += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(t)}" y2="${y(t)}"/>`;
+        svg += `<text class="tick" x="${padL - 6}" y="${y(t) + 3.5}" text-anchor="end">${esc(axisLabel(t, fmt, step))}</text>`;
       });
+      labels.forEach((lab, i) => {
+        const x = padL + slot * i + (slot - bw) / 2;
+        let acc = 0;
+        const segs = series.map((s, si) => ({ v: s.values[i], si })).filter((o) => o.v > 0);
+        segs.forEach((o, k) => {
+          const y0 = y(acc);
+          const y1 = y(acc + o.v);
+          acc += o.v;
+          const gap = k > 0 ? 2 : 0; // 2px de superficie entre segmentos apilados
+          const hh = Math.max(0, y0 - y1 - gap);
+          if (hh < 0.5) return;
+          const color = series[o.si].color;
+          svg += k === segs.length - 1
+            ? roundedTop(x, y1, bw, hh, Math.min(4, hh, bw / 2), color)
+            : `<rect x="${x}" y="${y1}" width="${bw}" height="${hh}" fill="${color}"/>`;
+        });
+        if (i % labelEvery === 0 || i === n - 1) {
+          svg += `<text class="tick" x="${padL + slot * i + slot / 2}" y="${H - 8}" text-anchor="middle">${esc(lab.short)}</text>`;
+        }
+      });
+      svg += `<line class="baseline" x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}"/>`;
+      labels.forEach((_, i) => {
+        svg += `<rect class="hit" data-i="${i}" x="${padL + slot * i}" y="${padT}" width="${slot}" height="${H - padT - padB}" fill="transparent"/>`;
+      });
+      svg += "</svg>";
+      el.innerHTML = svg;
+
+      el.querySelectorAll(".hit").forEach((rect) => {
+        const i = Number(rect.dataset.i);
+        const noData = series.every((s) => s.values[i] === null || s.values[i] === undefined);
+        const rows = noData
+          ? [{ value: "sin datos", label: "" }]
+          : series.map((s) => ({ color: s.color, value: fmtVal(s.values[i] || 0, fmt), label: s.label }));
+        if (!noData && series.length > 1) rows.push({ value: fmtVal(totals[i], fmt), label: "total" });
+        bindTip(rect, labels[i].long, rows);
+      });
+    }
+
+    function tableHTML(columns, rows, emptyMsg) {
+      if (!rows || !rows.length) return `<div class="empty-note">${esc(emptyMsg || "Sin datos.")}</div>`;
+      const numeric = (f) => !["text", "key", "ts", "date"].includes(f);
+      const cell = (v, col) => {
+        if (col.fmt === "key" && v && typeof v === "object") {
+          const idx = TIER_KEYS.indexOf(v.key);
+          const sw = idx >= 0 ? `<i class="sw" style="background:${SERIES[idx]}"></i>` : "";
+          return `<td class="key">${sw}${esc(v.label)}</td>`;
+        }
+        return `<td class="${numeric(col.fmt) ? "num" : ""}">${esc(fmtVal(v, col.fmt))}</td>`;
+      };
+      return `
+        <div class="tbl-wrap"><table class="dtable">
+          <thead><tr>${columns.map((c) => `<th class="${numeric(c.fmt) ? "num" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead>
+          <tbody>${rows.map((r) => `<tr>${r.map((v, i) => cell(v, columns[i])).join("")}</tr>`).join("")}</tbody>
+        </table></div>`;
+    }
+
+    const legendHTML = (items) =>
+      `<div class="legend">${items.map((it) => `<span><i class="sw" style="background:${it.color}"></i>${esc(it.label)}</span>`).join("")}</div>`;
+
+    // Cada sección devuelve {html, table, draw?}
+    function sectionStackedDaily(sec) {
+      const series = sec.series.map((s, i) => ({ ...s, color: SERIES[i % SERIES.length] }));
+      const labels = sec.days.map((k) => {
+        const d = dayFromKey(k);
+        return {
+          short: d.toLocaleDateString("es-MX", { day: "2-digit", month: "short" }),
+          long: d.toLocaleDateString("es-MX", { weekday: "short", day: "2-digit", month: "long" }),
+        };
+      });
+      const legend = series.length > 1 ? legendHTML(series) : "";
+      const table = tableHTML(
+        [{ label: "Día", fmt: "text" }, ...series.map((s) => ({ label: s.label, fmt: sec.fmt }))],
+        labels.map((l, i) => [l.short, ...series.map((s) => s.values[i])]).reverse(),
+      );
+      return {
+        html: `${legend}<div class="chart"></div>`,
+        table,
+        draw: (el) => drawColumns(el, { labels, series, fmt: sec.fmt, max: sec.max, labelEvery: 5 }),
+      };
+    }
+
+    function sectionColumns(sec) {
+      const series = [{ label: sec.title, values: sec.values, color: SERIES[0] }];
+      const labels = sec.categories.map((c) => ({ short: c, long: c }));
+      const every = sec.categories.length > 12 ? 3 : 1;
+      return {
+        html: `<div class="chart"></div>`,
+        table: tableHTML(
+          [{ label: "Categoría", fmt: "text" }, { label: "Valor", fmt: sec.fmt }],
+          sec.categories.map((c, i) => [c, sec.values[i]]),
+        ),
+        draw: (el) => drawColumns(el, { labels, series, fmt: sec.fmt, labelEvery: every }),
+      };
+    }
+
+    function sectionSegbar(sec) {
+      const keys = sec.keys || [];
+      const colorOf = (key) => SERIES[Math.max(0, keys.indexOf(key)) % SERIES.length];
+      const rows = sec.bars.map((bar, bi) => {
+        const total = bar.parts.reduce((a, p) => a + p.value, 0);
+        const segs = bar.parts
+          .filter((p) => p.value > 0)
+          .map((p) => {
+            const share = (p.value / total) * 100;
+            const label = share >= 9 ? `${Math.round(share)}%` : "";
+            // flex-grow en % (no en el valor crudo: montos < 1 no llenarían la barra)
+            return `<div class="seg" data-bar="${bi}" data-key="${esc(p.key)}" style="flex:${share.toFixed(4)} 0 0;background:${colorOf(p.key)}">${label}</div>`;
+          })
+          .join("");
+        return `
+          <div class="segrow">
+            <span class="segrow-label">${esc(bar.label)}</span>
+            <div class="segbar" role="img" aria-label="${esc(bar.label)}: ${esc(bar.parts.map((p) => `${p.label} ${fmtVal(p.value, bar.fmt)}`).join(", "))}">
+              ${segs || '<div class="empty"></div>'}
+            </div>
+            <span class="segrow-total">${esc(fmtVal(total, bar.fmt))}</span>
+          </div>`;
+      });
+      const legend = legendHTML(keys.map((k) => ({ label: sec.bars[0].parts.find((p) => p.key === k)?.label || k, color: colorOf(k) })));
+      const table = tableHTML(
+        [{ label: "Camino", fmt: "text" }, ...sec.bars.flatMap((b) => [{ label: b.label, fmt: b.fmt }, { label: `% ${b.label.toLowerCase()}`, fmt: "pct" }])],
+        keys.map((k) => {
+          const row = [sec.bars[0].parts.find((p) => p.key === k)?.label || k];
+          sec.bars.forEach((b) => {
+            const total = b.parts.reduce((a, p) => a + p.value, 0);
+            const v = b.parts.find((p) => p.key === k)?.value || 0;
+            row.push(v, total ? (v / total) * 100 : 0);
+          });
+          return row;
+        }),
+      );
+      return {
+        html: `<div style="display:flex;flex-direction:column;gap:10px">${rows.join("")}</div>${legend}`,
+        table,
+        draw: (el) => {
+          el.closest(".dcard").querySelectorAll(".seg[data-key]").forEach((seg) => {
+            const bar = sec.bars[Number(seg.dataset.bar)];
+            const part = bar.parts.find((p) => p.key === seg.dataset.key);
+            const total = bar.parts.reduce((a, p) => a + p.value, 0);
+            bindTip(seg, `${bar.label} · ${part.label}`, [
+              { color: colorOf(part.key), value: fmtVal(part.value, bar.fmt), label: `${((part.value / total) * 100).toFixed(1)}% del total` },
+            ]);
+          });
+        },
+        noChartEl: true,
+      };
+    }
+
+    function sectionHbars(sec) {
+      if (!sec.items.length) return { html: `<div class="empty-note">Sin datos en el periodo.</div>` };
+      const max = Math.max(...sec.items.map((it) => it.value), 0) || 1;
+      return {
+        html: `<div class="hbars">${sec.items.map((it) => `
+          <div>
+            <div class="hbar-top"><span>${esc(it.label)}</span><b>${esc(fmtVal(it.value, sec.fmt))}</b></div>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${(it.value / max) * 100}%"></div></div>
+            ${it.sub ? `<div class="hbar-sub">${esc(it.sub)}</div>` : ""}
+          </div>`).join("")}</div>`,
+      };
+    }
+
+    function sectionTable(sec) {
+      return { html: tableHTML(sec.columns, sec.rows, sec.empty) };
+    }
+
+    const SECTION_RENDERERS = {
+      stacked_daily: sectionStackedDaily,
+      columns: sectionColumns,
+      segbar: sectionSegbar,
+      hbars: sectionHbars,
+      table: sectionTable,
+    };
+
+    // ---------- vista de detalle ----------
+    const detailEl = document.getElementById("detail");
+    let drawers = [];
+
+    function renderDetail(data) {
+      if (!data) {
+        detailEl.innerHTML = `<div class="empty-state">Cargando indicadores…</div>`;
+        return;
+      }
+      const svc = latestSnapshot?.services?.[data.service];
+      const cov = data.coverage || {};
+      const kpis = data.kpis.map((k, i) => `
+        <div class="kpi${i === 0 ? " hero" : ""}">
+          <span class="kpi-label">${esc(k.label)}</span>
+          <strong class="kpi-value">${esc(fmtVal(k.value, k.fmt))}</strong>
+          ${k.sub ? `<span class="kpi-sub">${esc(k.sub)}</span>` : ""}
+          ${statusPill(k.status)}
+        </div>`).join("");
+
+      drawers = [];
+      const sections = data.sections.map((sec, idx) => {
+        const out = (SECTION_RENDERERS[sec.type] || sectionTable)(sec);
+        if (out.draw) drawers.push({ idx, draw: out.draw, noChartEl: out.noChartEl });
+        return `
+          <div class="dcard${sec.width === "full" ? " full" : ""}" data-idx="${idx}">
+            <div class="dcard-head">
+              <div><h3>${esc(sec.title)}</h3>${sec.subtitle ? `<p>${esc(sec.subtitle)}</p>` : ""}</div>
+              ${out.table ? `<button class="tbl-toggle" type="button">Ver tabla</button>` : ""}
+            </div>
+            <div class="dcard-body">${out.html}</div>
+            ${out.table ? `<div class="dcard-table" hidden>${out.table}</div>` : ""}
+          </div>`;
+      }).join("");
+
+      detailEl.innerHTML = `
+        <div class="detail-head">
+          <button class="back-btn" type="button" data-back>← Todos</button>
+          <div class="grow">
+            <h2>${esc(data.title || data.service)}</h2>
+            <p>Historia desde ${esc(fmtDate(cov.first))} · ${fmtNum(cov.lines)} líneas guardadas · hora local ${esc(data.tz)}</p>
+          </div>
+          <span class="refresh-note" id="detail-refresh">Actualizado ${esc(fmtTime(data.generated_at))}</span>
+          <span id="detail-status" class="${statusClass(svc?.status)}">${esc(svc?.status || "—")}</span>
+        </div>
+        <div class="kpi-grid">${kpis}</div>
+        <div class="dgrid">${sections}</div>
+        <div class="notes">${data.notes.map((n) => `• ${esc(n)}`).join("<br>")}</div>`;
+
+      drawCharts();
+    }
+
+    function drawCharts() {
+      drawers.forEach(({ idx, draw, noChartEl }) => {
+        const card = detailEl.querySelector(`.dcard[data-idx="${idx}"]`);
+        if (!card) return;
+        const el = noChartEl ? card : card.querySelector(".chart");
+        if (el) draw(el);
+      });
+    }
+
+    detailEl.addEventListener("click", (e) => {
+      if (e.target.closest("[data-back]")) {
+        setView("ALL");
+        return;
+      }
+      const btn = e.target.closest(".tbl-toggle");
+      if (btn) {
+        const card = btn.closest(".dcard");
+        const tbl = card.querySelector(".dcard-table");
+        const body = card.querySelector(".dcard-body");
+        const showTable = tbl.hidden;
+        tbl.hidden = !showTable;
+        body.hidden = showTable;
+        btn.textContent = showTable ? "Ver gráfica" : "Ver tabla";
+        if (!showTable) drawCharts();
+      }
     });
 
+    async function loadAnalytics(svc) {
+      const note = document.getElementById("detail-refresh");
+      if (note) note.textContent = "Actualizando…";
+      try {
+        const r = await fetch(`api/analytics/${encodeURIComponent(svc)}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = await r.json();
+        if (selectedService !== svc) return;
+        // Conserva qué tarjetas estaban en modo tabla
+        const tableOpen = [...detailEl.querySelectorAll(".dcard")]
+          .filter((c) => c.querySelector(".dcard-table") && !c.querySelector(".dcard-table").hidden)
+          .map((c) => c.dataset.idx);
+        detailData = data;
+        renderDetail(data);
+        tableOpen.forEach((idx) => detailEl.querySelector(`.dcard[data-idx="${idx}"] .tbl-toggle`)?.click());
+      } catch (err) {
+        if (note) note.textContent = `No se pudo actualizar (${err.message})`;
+        else detailEl.innerHTML = `<div class="empty-state">No se pudieron cargar los indicadores: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function applyView(svc) {
+      selectedService = SERVICES.includes(svc) ? svc : "ALL";
+      document.querySelectorAll(".filter-btn").forEach((b) => {
+        b.classList.toggle("active", (b.dataset.svc || "ALL") === selectedService);
+      });
+      clearInterval(detailTimer);
+      hideTip();
+      const cards = document.getElementById("cards");
+      if (selectedService === "ALL") {
+        detailEl.hidden = true;
+        cards.hidden = false;
+        detailData = null;
+      } else {
+        cards.hidden = true;
+        detailEl.hidden = false;
+        renderDetail(null);
+        loadAnalytics(selectedService);
+        detailTimer = setInterval(() => loadAnalytics(selectedService), 30000);
+        window.scrollTo({ top: 0 });
+      }
+      if (latestSnapshot) renderAll(latestSnapshot);
+    }
+
+    function setView(svc) {
+      const hash = svc === "ALL" ? "" : `#${svc}`;
+      if (location.hash !== hash) {
+        history.pushState(null, "", hash || location.pathname + location.search);
+      }
+      applyView(svc);
+    }
+
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.svc || "ALL"));
+    });
+
+    document.getElementById("cards").addEventListener("click", (e) => {
+      const card = e.target.closest(".card[data-svc]");
+      if (card) setView(card.dataset.svc);
+    });
+
+    window.addEventListener("popstate", () => applyView(location.hash.slice(1)));
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { if (detailData) drawCharts(); }, 150);
+    });
+
+    // ---------- datos en vivo ----------
     // Rutas relativas: funcionan en http://127.0.0.1:8004/ y en https://proadel.app/monitor/
     fetch("api/snapshot")
       .then((r) => r.json())
@@ -763,6 +1436,8 @@
         }
       } catch (_) {}
     };
+
+    applyView(location.hash.slice(1));
   </script>
 </body>
 </html>

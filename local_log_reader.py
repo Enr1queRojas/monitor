@@ -11,7 +11,9 @@ import re
 import subprocess
 import threading
 import time
-from typing import Callable
+from typing import Callable, Iterator
+
+from history import norm_ts
 
 LineCallback = Callable[[str, str, str], None]
 
@@ -27,13 +29,15 @@ def stream_container_logs(
     on_line: LineCallback,
     tail: int = 20,
     reconnect_delay: float = 3.0,
+    since: str | None = None,
 ) -> None:
     """
     Sigue los logs de `container_name` y llama a
     `on_line(container_name, docker_ts, message)` por cada línea.
+    Con `since` arranca después de ese timestamp (sin repetirlo); si no, con las últimas `tail`.
     Los problemas del stream se reportan como mensajes que empiezan con "[monitor]".
     """
-    last_ts = ""
+    last_ts = norm_ts(since) if since else ""
     down_announced = False
 
     def announce_down(msg: str) -> None:
@@ -74,7 +78,7 @@ def stream_container_logs(
                     announce_down(f"docker: {line[:200]}")
                     continue
 
-                docker_ts, message = m.group(1), m.group(2) or ""
+                docker_ts, message = norm_ts(m.group(1)), m.group(2) or ""
                 if last_ts and docker_ts <= last_ts:
                     continue  # --since es inclusivo: esta línea ya se procesó
                 last_ts = docker_ts
@@ -94,17 +98,50 @@ def stream_container_logs(
         time.sleep(reconnect_delay)
 
 
+def read_history(container_name: str, since: str | None = None) -> Iterator[tuple[str, str]]:
+    """
+    Lectura única (sin --follow) de los logs guardados por Docker: todos, o los
+    posteriores a `since`. Devuelve (timestamp_normalizado, mensaje).
+    """
+    cmd = [DOCKER_BIN, "logs", "--timestamps"]
+    if since:
+        cmd += ["--since", since]
+    cmd.append(container_name)
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert proc.stdout is not None
+    try:
+        for raw_line in proc.stdout:
+            m = TS_LINE_RE.match(raw_line.rstrip("\r\n"))
+            if m and m.group(2):
+                yield norm_ts(m.group(1)), m.group(2)
+    finally:
+        proc.wait()
+
+
 def start_log_readers(
     containers: list[str],
     on_line: LineCallback,
     tail: int = 20,
+    since: dict[str, str | None] | None = None,
 ) -> list[threading.Thread]:
     """Lanza un hilo daemon por contenedor."""
     threads: list[threading.Thread] = []
     for name in containers:
         t = threading.Thread(
             target=stream_container_logs,
-            kwargs={"container_name": name, "on_line": on_line, "tail": tail},
+            kwargs={
+                "container_name": name,
+                "on_line": on_line,
+                "tail": tail,
+                "since": (since or {}).get(name),
+            },
             daemon=True,
             name=f"logs-{name}",
         )

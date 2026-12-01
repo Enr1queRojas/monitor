@@ -1,8 +1,10 @@
 import re
 import threading
-from collections import OrderedDict, defaultdict, deque
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
+
+from pricing import TIERS, call_cost, tier_of
 
 DEFAULT_SERVICES = ["dbagg-dbagg-1", "ventasgg-sales-bot", "hcvrp-hcvrp-1"]
 
@@ -40,21 +42,6 @@ def _avg_max(samples: list[float], digits: int = 1) -> tuple[float, float]:
     return round(sum(samples) / len(samples), digits), round(max(samples), digits)
 
 
-# Tier de cada request de dbagg según qué proveedores intervinieron:
-#   jev_only        -> JEV ruteó y respondió sin llamar a OpenAI (0 tokens OpenAI)
-#   jev_openai      -> JEV ruteó y OpenAI hizo extracción/interpretación
-#   openai_fallback -> la confianza de JEV no alcanzó y OpenAI tuvo que re-rutear
-DBAGG_TIERS = ("jev_only", "jev_openai", "openai_fallback")
-
-
-def _request_tier(req: dict[str, Any]) -> str:
-    if req["openai_calls"] == 0:
-        return "jev_only"
-    if req["openai_routing"]:
-        return "openai_fallback"
-    return "jev_openai"
-
-
 class MonitorState:
     def __init__(
         self,
@@ -62,12 +49,10 @@ class MonitorState:
         max_events: int = 500,
         max_alerts: int = 80,
         max_latency_samples: int = 200,
-        max_requests: int = 1000,
     ) -> None:
         self._lock = threading.Lock()
         self._services = services or list(DEFAULT_SERVICES)
         self._max_latency_samples = max_latency_samples
-        self._max_requests = max_requests
         self.events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self.alerts: deque[dict[str, Any]] = deque(maxlen=max_alerts)
         self.by_service: dict[str, dict[str, Any]] = {
@@ -97,7 +82,9 @@ class MonitorState:
                 "jev_latency": [],
                 "e2e_latency": [],  # message_accepted -> send_ok, en segundos
                 "pending_accept": None,
-                "requests": OrderedDict(),  # request_id -> uso por proveedor
+                "current_calls": None,  # llamadas del mensaje en curso (message_accepted -> send_ok)
+                "tiers": {k: {"count": 0, "cost": 0.0} for k, _ in TIERS},
+                "cost": 0.0,
                 "gaps": defaultdict(int),
                 "routes": defaultdict(int),
             },
@@ -120,6 +107,15 @@ class MonitorState:
                     "mem_used": info.get("mem_used", "—"),
                     "mem_limit": info.get("mem_limit", "—"),
                 }
+
+    def prime_heartbeat(self, service: str, last_ts: str | None, count: int) -> None:
+        """Al arrancar desde la historia: último health check y cuántos hubo en 24 h."""
+        with self._lock:
+            st = self.by_service.setdefault(service, self._empty_service_state(service))
+            if last_ts:
+                st["last_heartbeat"] = last_ts
+                st["last_seen"] = max(st["last_seen"] or "", last_ts)
+            st["counters"]["heartbeat"] += count
 
     def set_service_status(self, service: str, status: str) -> None:
         with self._lock:
@@ -166,15 +162,31 @@ class MonitorState:
         if stage:
             st["counters"][f"stage:{stage}"] += 1
 
-        if stage == "message_accepted":
+        if stage == "voice_accepted":
+            # Las notas de voz abren el flujo sin message_accepted
             metrics["pending_accept"] = ts
-        elif stage == "send_ok" and metrics["pending_accept"]:
-            start, end = _parse_ts(metrics["pending_accept"]), _parse_ts(ts)
-            if start and end and end >= start:
-                _push_sample(
-                    metrics["e2e_latency"], (end - start).total_seconds(), self._max_latency_samples
-                )
+            metrics["current_calls"] = []
+            metrics["voice_open"] = True
+        elif stage == "message_accepted":
+            if not (metrics.get("voice_open") and metrics["current_calls"] is not None):
+                metrics["pending_accept"] = ts
+                metrics["current_calls"] = []
+            metrics["voice_open"] = False
+        elif stage == "send_ok":
+            metrics["voice_open"] = False
+            if metrics["pending_accept"]:
+                start, end = _parse_ts(metrics["pending_accept"]), _parse_ts(ts)
+                if start and end and end >= start:
+                    _push_sample(
+                        metrics["e2e_latency"], (end - start).total_seconds(), self._max_latency_samples
+                    )
+            calls = metrics["current_calls"]
+            if calls is not None:
+                tier = metrics["tiers"][tier_of(calls)]
+                tier["count"] += 1
+                tier["cost"] += sum(c["cost"] for c in calls)
             metrics["pending_accept"] = None
+            metrics["current_calls"] = None
 
         if stage == "provider_usage":
             provider = (meta.get("provider") or "otro").lower()
@@ -190,19 +202,18 @@ class MonitorState:
                 metrics["openai_input_tokens"] += meta.get("input_tokens") or 0
                 metrics["openai_cached_tokens"] += meta.get("cached_input_tokens") or 0
 
-            rid = meta.get("request_id")
-            if rid:
-                reqs: OrderedDict = metrics["requests"]
-                req = reqs.setdefault(
-                    rid, {"openai_calls": 0, "openai_routing": False, "openai_tokens": 0}
+            cost = call_cost(
+                provider,
+                meta.get("model"),
+                meta.get("input_tokens"),
+                meta.get("cached_input_tokens"),
+                meta.get("output_tokens"),
+            )
+            metrics["cost"] += cost
+            if metrics["current_calls"] is not None:
+                metrics["current_calls"].append(
+                    {"provider": provider, "task": meta.get("task"), "cost": cost}
                 )
-                if provider == "openai":
-                    req["openai_calls"] += 1
-                    req["openai_tokens"] += tokens
-                    if meta.get("task") == "routing":
-                        req["openai_routing"] = True
-                while len(reqs) > self._max_requests:
-                    reqs.popitem(last=False)
 
         if stage == "gap_logged" and meta.get("category"):
             metrics["gaps"][meta["category"]] += 1
@@ -226,14 +237,11 @@ class MonitorState:
             metrics["last_recalc"] = ts
 
     def _dbagg_snapshot(self, db: dict[str, Any]) -> dict[str, Any]:
-        tiers = {t: {"count": 0, "openai_tokens": 0} for t in DBAGG_TIERS}
-        for req in db["requests"].values():
-            tier = tiers[_request_tier(req)]
-            tier["count"] += 1
-            tier["openai_tokens"] += req["openai_tokens"]
+        tiers = {k: dict(v) for k, v in db["tiers"].items()}
         total_req = sum(t["count"] for t in tiers.values())
         for t in tiers.values():
             t["pct"] = round(t["count"] / total_req * 100, 1) if total_req else 0.0
+            t["cost"] = round(t["cost"], 6)
 
         inp, cached = db["openai_input_tokens"], db["openai_cached_tokens"]
         oai_avg, oai_max = _avg_max(db["openai_latency"])
@@ -242,6 +250,7 @@ class MonitorState:
         tokens = dict(db["tokens"])
         return {
             "total_tokens": sum(tokens.values()),
+            "cost": round(db["cost"], 6),
             "tokens_by_provider": tokens,
             "openai_cache_pct": round(cached / inp * 100, 1) if inp else 0.0,
             "openai_avg_ms": oai_avg,

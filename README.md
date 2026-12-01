@@ -2,7 +2,10 @@
 
 Dashboard en vivo de los contenedores `dbagg-dbagg-1`, `ventasgg-sales-bot` y `hcvrp-hcvrp-1`.
 Lee sus logs con `docker logs -f`, los parsea a métricas (tokens, latencia, gaps, rutas) y los
-transmite al navegador por SSE.
+transmite al navegador por SSE. Cada app tiene además una vista de detalle a pantalla completa
+(botón del servicio o clic en su tarjeta) con indicadores calculados sobre toda la historia:
+costo total / 30 días / mes en curso, reparto por camino (atajo, solo JEV, JEV + OpenAI,
+fallback OpenAI), disponibilidad, webhooks rechazados, uso del planeador, etc.
 
 Se publica en **https://proadel.app/monitor**, protegido con Cloudflare Access.
 
@@ -15,10 +18,13 @@ navegador ──▶ Cloudflare Access ──▶ Cloudflare Tunnel (cloudflared e
 
 | Archivo | Qué hace |
 |---|---|
-| `server.py` | FastAPI: sirve `index.html`, `/api/snapshot`, `/api/stream` (SSE) y `/health` |
-| `local_log_reader.py` | Un hilo por contenedor con `docker logs -f`; reconecta sin duplicar eventos |
+| `server.py` | FastAPI: `index.html`, `/api/snapshot`, `/api/stream` (SSE), `/api/analytics/{servicio}` y `/health` |
+| `local_log_reader.py` | Lee la historia de Docker y sigue `docker logs -f` por contenedor sin duplicar |
+| `history.py` | Historia persistente en SQLite (`/data/monitor.db`); health checks compactados por minuto |
+| `analytics.py` | Indicadores por app para la vista de detalle (30 días, mes en curso, histórico) |
+| `pricing.py` | Precios por modelo, costo por llamada, caminos de dbagg y zona horaria |
 | `parsers.py` | Convierte cada línea de log en un evento con severidad y alerta |
-| `state.py` | Acumula métricas por servicio y arma el snapshot |
+| `state.py` | Resumen en vivo por servicio (últimas `LOG_TAIL` líneas + lo nuevo) |
 | `docker_stats.py` | CPU/RAM con `docker stats` (aún no conectado al servidor) |
 
 ## Despliegue en el servidor
@@ -46,7 +52,12 @@ En Cloudflare Zero Trust, la ruta del túnel del servidor es
 | Variable | Default | Uso |
 |---|---|---|
 | `BASE_PATH` | `/monitor` | Prefijo público; el túnel no lo recorta, el servidor sí |
-| `LOG_TAIL` | `200` | Líneas históricas que se leen al arrancar |
+| `LOG_TAIL` | `200` | Líneas guardadas con que arranca el resumen en vivo |
+| `MONITOR_DB` | `data/monitor.db` | SQLite con la historia (en el contenedor: volumen `monitor-data` en `/data`) |
+| `MONITOR_TZ` | `America/Mexico_City` | Zona horaria para días, mes en curso y hora del día |
+| `PRICES_JSON` | precios públicos | USD por 1M tokens por modelo/proveedor, p. ej. `{"jev": {"input": 0.05, "output": 0.1}}` |
+| `VENTAS_MODEL` | `gpt-4.1-mini` | Modelo supuesto para el costo del agente de ventasgg (no lo registra) |
+| `ANALYTICS_TTL` | `15` | Segundos que se cachea cada cálculo de indicadores |
 | `DOCKER_GID` | `1003` | GID del grupo dueño de `/var/run/docker.sock` (en `docker-compose.yml`) |
 | `HOST` / `PORT` | `127.0.0.1` / `8004` | Solo para `python server.py` |
 
@@ -59,6 +70,17 @@ pip install -r requirements.txt
 export DOCKER_HOST=ssh://usuario@servidor   # PowerShell: $env:DOCKER_HOST="ssh://usuario@servidor"
 python server.py                            # http://127.0.0.1:8004/
 ```
+
+## Historia y costos
+
+Docker borra los logs de un contenedor cuando se recrea, así que el monitor guarda su propia copia.
+Al arrancar completa la historia con lo que Docker tenga desde el último registro (la primera vez,
+todo) y luego sigue en vivo; releer no duplica nada. Para borrar la historia:
+`docker compose down && docker volume rm dashboard_monitor-data`.
+
+Los costos son **estimados** con precios públicos (gpt-4.1-mini $0.40 / $0.10 / $1.60 por 1M tokens
+de entrada / caché / salida; gpt-4o-mini-transcribe $3 / $5). JEV cuesta $0 por ser modelo propio;
+si tiene costo de infraestructura, ajústalo con `PRICES_JSON`.
 
 ## Seguridad
 

@@ -11,7 +11,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY *.py index.html ./
 
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin monitor
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin monitor \
+ && mkdir -p /data && chown monitor:monitor /data
+# Historia persistente (SQLite); el volumen nombrado hereda este dueño la primera vez
+VOLUME /data
 USER monitor
 
 ENV PYTHONUNBUFFERED=1

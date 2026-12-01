@@ -11,6 +11,13 @@ services:
       - "${DOCKER_GID:-1003}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      # Historia propia: los logs de Docker se pierden al recrear un contenedor
+      - monitor-data:/data
     environment:
       BASE_PATH: /monitor
       LOG_TAIL: "200"
+      MONITOR_DB: /data/monitor.db
+      MONITOR_TZ: America/Mexico_City
+
+volumes:
+  monitor-data:
