@@ -1,0 +1,16 @@
+[project]
+name = "ai-ops-monitor"
+version = "0.3.0"
+description = "Telemetría en vivo de los contenedores dbagg, ventasgg y hcvrp, y del desempeño de la VM"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]

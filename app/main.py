@@ -1,31 +1,45 @@
 import asyncio
 import json
 import logging
-import os
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 
-from analytics import AnalyticsCache
-from history import History
-from host_stats import HostSampler
-from local_log_reader import read_history, start_log_readers
-from parsers import now_iso, parse_line
-from state import DEFAULT_SERVICES, MonitorState
-from vm_analytics import build_vm
+from app.analytics import AnalyticsCache
+from app.analytics.vm import build_vm
+from app.collectors.docker_logs import read_history, start_log_readers
+from app.collectors.host import HostSampler
+from app.config import (
+    ANALYTICS_TTL,
+    BASE_PATH,
+    DOCKER_STATS_INTERVAL,
+    HOST,
+    HOST_INTERVAL,
+    LOG_TAIL,
+    MONITOR_DB,
+    PORT,
+    SERVICES,
+    STATIC_DIR,
+)
+from app.live_state import MonitorState
+from app.parsers import now_iso, parse_line
+from app.storage import History
 
 log = logging.getLogger("monitor")
 
-INDEX_HTML = Path(__file__).parent / "index.html"
+INDEX_HTML = STATIC_DIR / "index.html"
 # Prefijo público bajo el que Cloudflare Tunnel publica la app (proadel.app/monitor).
 # El túnel no recorta la ruta, así que se quita aquí; en local "/" sigue funcionando.
-BASE_PATH = os.getenv("BASE_PATH", "/monitor").rstrip("/")
 
 
 class StripPrefixMiddleware:
@@ -41,24 +55,23 @@ class StripPrefixMiddleware:
                 await RedirectResponse(self.prefix + "/", status_code=307)(scope, receive, send)
                 return
             if path.startswith(self.prefix + "/"):
-                scope = {**scope, "path": path[len(self.prefix):]}
+                scope = {**scope, "path": path[len(self.prefix) :]}
         await self.app(scope, receive, send)
 
 
-store = MonitorState(services=list(DEFAULT_SERVICES))
+store = MonitorState(services=list(SERVICES))
 # Historia propia: Docker borra los logs al recrear un contenedor
-history = History(os.getenv("MONITOR_DB", str(Path(__file__).parent / "data" / "monitor.db")))
-LOG_TAIL = int(os.getenv("LOG_TAIL", "200"))
+history = History(MONITOR_DB)
 # Desempeño de la VM: /proc del host + docker stats; cada muestra refresca el SSE
 host = HostSampler(
     history,
-    interval=float(os.getenv("HOST_INTERVAL", "10")),
-    docker_interval=float(os.getenv("DOCKER_STATS_INTERVAL", "30")),
+    interval=HOST_INTERVAL,
+    docker_interval=DOCKER_STATS_INTERVAL,
     on_sample=lambda: _schedule_broadcast(),
 )
 analytics = AnalyticsCache(
     history,
-    ttl=float(os.getenv("ANALYTICS_TTL", "15")),
+    ttl=ANALYTICS_TTL,
     extra={"vm": lambda h: build_vm(h, host)},
 )
 
@@ -67,6 +80,7 @@ def _snapshot() -> dict[str, Any]:
     snap = store.snapshot()
     snap["vm"] = host.current()
     return snap
+
 
 _loop: asyncio.AbstractEventLoop | None = None
 _subscribers: set[asyncio.Queue[str]] = set()
@@ -154,8 +168,8 @@ def _bootstrap() -> None:
     3. Sigue los logs desde ese punto.
     """
     since: dict[str, str | None] = {}
-    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
-    for svc in DEFAULT_SERVICES:
+    day_ago = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+    for svc in SERVICES:
         t0, n = time.monotonic(), 0
         try:
             for ts, msg in read_history(svc, history.last_ts(svc)):
@@ -172,7 +186,7 @@ def _bootstrap() -> None:
         store.prime_heartbeat(svc, hb_last, hb_count)
         since[svc] = history.last_ts(svc)
 
-    start_log_readers(containers=list(DEFAULT_SERVICES), on_line=_on_log_line, tail=LOG_TAIL, since=since)
+    start_log_readers(containers=list(SERVICES), on_line=_on_log_line, tail=LOG_TAIL, since=since)
     _ready.set()
     _schedule_broadcast()
 
@@ -196,7 +210,6 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Docker Services Monitor API", lifespan=lifespan)
 app.add_middleware(StripPrefixMiddleware, prefix=BASE_PATH)
-
 
 
 @app.get("/")
@@ -240,7 +253,7 @@ async def stream_events(request: Request) -> StreamingResponse:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=15.0)
                     yield f"data: {msg}\n\n"
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": keepalive\n\n"
         finally:
             with _subscribers_lock:
@@ -255,7 +268,8 @@ async def stream_events(request: Request) -> StreamingResponse:
         },
     )
 
+
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8004")))
+    uvicorn.run(app, host=HOST, port=PORT)

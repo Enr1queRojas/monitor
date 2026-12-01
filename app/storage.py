@@ -14,8 +14,8 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 _FRACTION_RE = re.compile(r"\.(\d+)Z$")
 
@@ -53,7 +53,7 @@ class History:
                 " service TEXT NOT NULL, minute TEXT NOT NULL, n INTEGER NOT NULL, last_ts TEXT NOT NULL,"
                 " PRIMARY KEY (service, minute)) WITHOUT ROWID"
             )
-            # Desempeño de la VM (host_stats.py): un agregado por minuto, minutos en UTC
+            # Desempeño de la VM (app/collectors/host.py): un agregado por minuto, minutos en UTC
             c.execute(
                 "CREATE TABLE IF NOT EXISTS vm_minutes ("
                 " minute TEXT PRIMARY KEY, cpu_avg REAL, cpu_max REAL, iowait REAL, steal REAL,"
@@ -90,8 +90,20 @@ class History:
             self._maybe_commit()
 
     _VM_COLS = (
-        "minute", "cpu_avg", "cpu_max", "iowait", "steal", "mem_used", "mem_total", "swap_used",
-        "load1", "psi_cpu", "psi_mem", "psi_io", "disk_used", "disk_total",
+        "minute",
+        "cpu_avg",
+        "cpu_max",
+        "iowait",
+        "steal",
+        "mem_used",
+        "mem_total",
+        "swap_used",
+        "load1",
+        "psi_cpu",
+        "psi_mem",
+        "psi_io",
+        "disk_used",
+        "disk_total",
     )
 
     def add_host_minute(self, vm_row: dict, container_rows: list[tuple]) -> None:
@@ -132,9 +144,7 @@ class History:
     def last_ts(self, service: str) -> str | None:
         with self._lock:
             a = self._conn.execute("SELECT max(ts) FROM lines WHERE service = ?", (service,)).fetchone()[0]
-            b = self._conn.execute(
-                "SELECT max(last_ts) FROM heartbeats WHERE service = ?", (service,)
-            ).fetchone()[0]
+            b = self._conn.execute("SELECT max(last_ts) FROM heartbeats WHERE service = ?", (service,)).fetchone()[0]
         vals = [v for v in (a, b) if v]
         return max(vals) if vals else None
 
@@ -170,7 +180,7 @@ class History:
                 f"SELECT {', '.join(self._VM_COLS)} FROM vm_minutes WHERE minute >= ? ORDER BY minute",
                 (since[:16],),
             ).fetchall()
-        return [dict(zip(self._VM_COLS, r)) for r in rows]
+        return [dict(zip(self._VM_COLS, r, strict=True)) for r in rows]
 
     def container_minutes(self, since: str) -> list[tuple[str, str, float, float, int]]:
         with self._lock:

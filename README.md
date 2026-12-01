@@ -22,17 +22,29 @@ navegador ──▶ Cloudflare Access ──▶ Cloudflare Tunnel (cloudflared e
           ──▶ 127.0.0.1:8004 ──▶ contenedor dashboard-monitor ──▶ /var/run/docker.sock
 ```
 
-| Archivo | Qué hace |
-|---|---|
-| `server.py` | FastAPI: `index.html`, `/api/snapshot`, `/api/stream` (SSE), `/api/analytics/{servicio}` (también `vm`) y `/health` |
-| `local_log_reader.py` | Lee la historia de Docker y sigue `docker logs -f` por contenedor sin duplicar |
-| `history.py` | Historia persistente en SQLite (`/data/monitor.db`); health checks compactados por minuto |
-| `analytics.py` | Indicadores por app para la vista de detalle (30 días, mes en curso, histórico) |
-| `pricing.py` | Precios por modelo, costo por llamada, caminos de dbagg y zona horaria |
-| `parsers.py` | Convierte cada línea de log en un evento con severidad y alerta |
-| `state.py` | Resumen en vivo por servicio (últimas `LOG_TAIL` líneas + lo nuevo) |
-| `host_stats.py` | Muestrea la VM (`/proc` del host, disco, `docker stats`, `docker system df`) y guarda un agregado por minuto |
-| `vm_analytics.py` | Indicadores de la vista VM: veredicto, umbrales, series 24 h / 7 días, contenedores, espacio estimado |
+```
+monitor/
+├── app/
+│   ├── main.py              FastAPI: index, /api/snapshot, /api/stream (SSE), /api/analytics/{vista}, /health
+│   ├── config.py            Variables de entorno generales (servicios, rutas, intervalos, zona horaria)
+│   ├── live_state.py        Resumen en vivo por servicio (últimas LOG_TAIL líneas + lo nuevo)
+│   ├── storage.py           Historia persistente en SQLite: logs, health checks por minuto, métricas de la VM
+│   ├── pricing.py           Precios por modelo, costo por llamada y caminos de dbagg
+│   ├── collectors/
+│   │   ├── docker_logs.py   Lee la historia de Docker y sigue `docker logs -f` sin duplicar
+│   │   └── host.py          Muestrea la VM (/proc, disco, `docker stats`, `docker system df`)
+│   ├── parsers/             Línea de log → evento con severidad y alerta
+│   │   ├── __init__.py      `parse_line`: elige el parser según el contenedor
+│   │   ├── common.py        Expresiones y conversiones compartidas
+│   │   └── dbagg.py · ventas.py · hcvrp.py
+│   └── analytics/           Indicadores de la vista de detalle (30 días, mes en curso, histórico)
+│       ├── __init__.py      `AnalyticsCache` y registro de vistas
+│       ├── common.py        Ventanas de tiempo, percentiles, KPIs
+│       └── dbagg.py · ventas.py · hcvrp.py · vm.py
+├── static/index.html        Front (sin build): tarjetas, vista de detalle y gráficas SVG
+├── Dockerfile · docker-compose.yml
+└── pyproject.toml           Metadatos y configuración de ruff
+```
 
 ## Despliegue en el servidor
 
@@ -68,7 +80,7 @@ En Cloudflare Zero Trust, la ruta del túnel del servidor es
 | `DOCKER_STATS_INTERVAL` | `30` | Segundos entre lecturas de `docker stats` por contenedor |
 | `ANALYTICS_TTL` | `15` | Segundos que se cachea cada cálculo de indicadores |
 | `DOCKER_GID` | `1003` | GID del grupo dueño de `/var/run/docker.sock` (en `docker-compose.yml`) |
-| `HOST` / `PORT` | `127.0.0.1` / `8004` | Solo para `python server.py` |
+| `HOST` / `PORT` | `127.0.0.1` / `8004` | Solo para `python -m app.main` |
 
 ## Desarrollo local
 
@@ -77,7 +89,7 @@ No hace falta código especial: el CLI de Docker puede hablar con el servidor po
 ```bash
 pip install -r requirements.txt
 export DOCKER_HOST=ssh://usuario@servidor   # PowerShell: $env:DOCKER_HOST="ssh://usuario@servidor"
-python server.py                            # http://127.0.0.1:8004/
+python -m app.main                          # http://127.0.0.1:8004/
 ```
 
 ## Historia y costos

@@ -1,19 +1,18 @@
 import re
 import threading
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from pricing import TIERS, call_cost, tier_of
-
-DEFAULT_SERVICES = ["dbagg-dbagg-1", "ventasgg-sales-bot", "hcvrp-hcvrp-1"]
+from app.config import SERVICES
+from app.pricing import TIERS, call_cost, tier_of
 
 _FRACTION_RE = re.compile(r"(\.\d{6})\d+")
-_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+_EPOCH = datetime.min.replace(tzinfo=UTC)
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _parse_ts(ts: str | None) -> datetime | None:
@@ -51,13 +50,11 @@ class MonitorState:
         max_latency_samples: int = 200,
     ) -> None:
         self._lock = threading.Lock()
-        self._services = services or list(DEFAULT_SERVICES)
+        self._services = services or list(SERVICES)
         self._max_latency_samples = max_latency_samples
         self.events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self.alerts: deque[dict[str, Any]] = deque(maxlen=max_alerts)
-        self.by_service: dict[str, dict[str, Any]] = {
-            name: self._empty_service_state(name) for name in self._services
-        }
+        self.by_service: dict[str, dict[str, Any]] = {name: self._empty_service_state(name) for name in self._services}
 
     @staticmethod
     def _empty_service_state(name: str) -> dict[str, Any]:
@@ -177,9 +174,7 @@ class MonitorState:
             if metrics["pending_accept"]:
                 start, end = _parse_ts(metrics["pending_accept"]), _parse_ts(ts)
                 if start and end and end >= start:
-                    _push_sample(
-                        metrics["e2e_latency"], (end - start).total_seconds(), self._max_latency_samples
-                    )
+                    _push_sample(metrics["e2e_latency"], (end - start).total_seconds(), self._max_latency_samples)
             calls = metrics["current_calls"]
             if calls is not None:
                 tier = metrics["tiers"][tier_of(calls)]
@@ -211,9 +206,7 @@ class MonitorState:
             )
             metrics["cost"] += cost
             if metrics["current_calls"] is not None:
-                metrics["current_calls"].append(
-                    {"provider": provider, "task": meta.get("task"), "cost": cost}
-                )
+                metrics["current_calls"].append({"provider": provider, "task": meta.get("task"), "cost": cost})
 
         if stage == "gap_logged" and meta.get("category"):
             metrics["gaps"][meta["category"]] += 1
@@ -294,25 +287,3 @@ class MonitorState:
                 "events": events[-events_limit:],
                 "alerts": alerts[-alerts_limit:],
             }
-
-
-if __name__ == "__main__":
-    import pprint
-    from parsers import parse_line
-
-    store = MonitorState()
-    sample_lines = [
-        ("dbagg-dbagg-1", "2026-11-25T15:11:19.011444761Z", "INFO:     dbagg stage=message_accepted"),
-        ("dbagg-dbagg-1", "2026-11-25T15:11:19.091254105Z", "INFO:     dbagg stage=provider_usage request_id=r1 task=routing provider=jev model=jev-1.14.0 status=ok input_tokens=1141 output_tokens=153 cached_input_tokens=None total_tokens=1294 duration_ms=76.34"),
-        ("dbagg-dbagg-1", "2026-11-25T15:11:19.091292905Z", "INFO:     dbagg stage=routing_selected provider=jev route=clientes.estado_cuenta confidence=0.64 shadow=False"),
-        ("dbagg-dbagg-1", "2026-11-25T15:11:20.195112662Z", "INFO:     dbagg stage=provider_usage request_id=r1 task=routing provider=openai model=gpt-4.1-mini status=ok input_tokens=859 output_tokens=17 cached_input_tokens=0 total_tokens=876 duration_ms=1103.133"),
-        ("dbagg-dbagg-1", "2026-11-25T15:11:29.324703758Z", "INFO:     dbagg stage=send_ok"),
-        ("ventasgg-sales-bot", "2026-12-01T02:20:26.681705338Z", 'INFO:     127.0.0.1:32796 - "GET /health HTTP/1.1" 200 OK'),
-        ("hcvrp-hcvrp-1", "2026-12-01T02:21:02.448384167Z", 'INFO:     172.19.0.1:52510 - "GET /rutas/api/plan?date=2026-12-01 HTTP/1.1" 200 OK'),
-        ("hcvrp-hcvrp-1", "2026-12-01T02:21:03.000000000Z", 'INFO:     172.19.0.1:52510 - "POST /rutas/api/plan/recalcular?date=2026-12-01 HTTP/1.1" 202 Accepted'),
-    ]
-
-    for svc, ts, msg in sample_lines:
-        store.ingest_event(parse_line(svc, msg, ts))
-
-    pprint.pprint(store.snapshot(events_limit=10, alerts_limit=10), sort_dicts=False)

@@ -6,7 +6,7 @@ Sin montajes extra: dentro del contenedor `/proc/stat`, `/proc/meminfo`, `/proc/
 porque el volumen vive en /var/lib/docker. CPU/RAM por contenedor salen de `docker stats`.
 
 Cada `interval` segundos se toma una muestra; al cerrar cada minuto se guarda un agregado en
-SQLite (tablas `vm_minutes` y `container_minutes` de history.py) para ver picos de días atrás.
+SQLite (tablas `vm_minutes` y `container_minutes` de app/storage.py) para ver picos de días atrás.
 """
 
 import json
@@ -16,20 +16,28 @@ import re
 import subprocess
 import threading
 import time
-from datetime import datetime, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
-from history import History
+from app.config import DOCKER_BIN, HOST_DISK_PATH, HOST_PROC
+from app.storage import History
 
 log = logging.getLogger("monitor.host")
 
-DOCKER_BIN = os.getenv("DOCKER_BIN", "docker")
-PROC = os.getenv("HOST_PROC", "/proc")
-DISK_PATH = os.getenv("HOST_DISK_PATH", "/data")
+PROC = HOST_PROC
+DISK_PATH = HOST_DISK_PATH
 
 _UNITS = {
-    "b": 1, "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
-    "kib": 1024, "mib": 1024**2, "gib": 1024**3, "tib": 1024**4,
+    "b": 1,
+    "kb": 1e3,
+    "mb": 1e6,
+    "gb": 1e9,
+    "tb": 1e12,
+    "kib": 1024,
+    "mib": 1024**2,
+    "gib": 1024**3,
+    "tib": 1024**4,
 }
 _SIZE_RE = re.compile(r"([\d.]+)\s*([a-zA-Z]+)")
 
@@ -58,7 +66,7 @@ def read_cpu_times(proc: str = PROC) -> list[int]:
 
 
 def cpu_usage(prev: list[int], cur: list[int]) -> dict[str, float]:
-    d = [c - p for c, p in zip(cur, prev)]
+    d = [c - p for c, p in zip(cur, prev, strict=True)]
     total = sum(d)
     if total <= 0:
         return {"cpu": 0.0, "iowait": 0.0, "steal": 0.0}
@@ -126,7 +134,11 @@ def fetch_container_stats(ncpu: int, timeout: float = 15.0) -> dict[str, dict[st
     """CPU (% de toda la VM, no de un núcleo) y RAM en bytes de cada contenedor en marcha."""
     proc = subprocess.run(
         [DOCKER_BIN, "stats", "--no-stream", "--format", "{{json .}}"],
-        capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        encoding="utf-8",
+        errors="replace",
     )
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or f"docker stats rc={proc.returncode}")
@@ -146,7 +158,11 @@ def fetch_container_stats(ncpu: int, timeout: float = 15.0) -> dict[str, dict[st
 def fetch_docker_df(timeout: float = 20.0) -> list[dict[str, Any]]:
     proc = subprocess.run(
         [DOCKER_BIN, "system", "df", "--format", "{{json .}}"],
-        capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        encoding="utf-8",
+        errors="replace",
     )
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or f"docker system df rc={proc.returncode}")
@@ -154,19 +170,21 @@ def fetch_docker_df(timeout: float = 20.0) -> list[dict[str, Any]]:
     for line in proc.stdout.splitlines():
         if line.strip():
             item = json.loads(line)
-            rows.append({
-                "type": item.get("Type", "?"),
-                "size": parse_size(item.get("Size")),
-                "reclaimable": parse_size(item.get("Reclaimable")),
-                "count": int(item.get("TotalCount") or 0),
-                "active": int(item.get("Active") or 0),
-            })
+            rows.append(
+                {
+                    "type": item.get("Type", "?"),
+                    "size": parse_size(item.get("Size")),
+                    "reclaimable": parse_size(item.get("Reclaimable")),
+                    "count": int(item.get("TotalCount") or 0),
+                    "active": int(item.get("Active") or 0),
+                }
+            )
     return rows
 
 
 # --- muestreador -------------------------------------------------------------------
 def _minute(ts: float) -> str:
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M")
 
 
 class HostSampler:
@@ -226,7 +244,7 @@ class HostSampler:
             try:
                 cur = read_cpu_times()
                 sample = {
-                    "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "ts": datetime.now(UTC).isoformat(timespec="seconds"),
                     "ncpu": self.ncpu,
                     **cpu_usage(prev, cur),
                     **read_meminfo(),
@@ -263,7 +281,7 @@ class HostSampler:
                     df = fetch_docker_df()
                     with self._lock:
                         self._docker_df = df
-                        self._docker_df_ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                        self._docker_df_ts = datetime.now(UTC).isoformat(timespec="seconds")
                 except Exception as e:
                     log.warning("docker system df falló: %s", e)
                 last_df = time.time()
@@ -305,11 +323,13 @@ class HostSampler:
         c_rows = []
         for name, vals in self._csamples.items():
             if vals:
-                c_rows.append((
-                    name,
-                    minute,
-                    round(sum(v["cpu"] for v in vals) / len(vals), 3),
-                    round(max(v["cpu"] for v in vals), 3),
-                    max(v["mem"] for v in vals),
-                ))
+                c_rows.append(
+                    (
+                        name,
+                        minute,
+                        round(sum(v["cpu"] for v in vals) / len(vals), 3),
+                        round(max(v["cpu"] for v in vals), 3),
+                        max(v["mem"] for v in vals),
+                    )
+                )
         return vm_row, c_rows

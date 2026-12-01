@@ -6,18 +6,17 @@ Para desarrollo desde otra máquina basta con apuntar el CLI al servidor,
 sin cambiar código: DOCKER_HOST=ssh://usuario@servidor
 """
 
-import os
 import re
 import subprocess
 import threading
 import time
-from typing import Callable, Iterator
+from collections.abc import Callable, Iterator
 
-from history import norm_ts
+from app.config import DOCKER_BIN
+from app.storage import norm_ts
 
 LineCallback = Callable[[str, str, str], None]
 
-DOCKER_BIN = os.getenv("DOCKER_BIN", "docker")
 
 # Con --timestamps cada línea del contenedor empieza con un RFC3339 de Docker.
 # Lo que no lo tenga viene del propio CLI (p. ej. "Error response from daemon").

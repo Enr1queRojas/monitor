@@ -1,5 +1,5 @@
 """
-Indicadores de la VM para la vista de detalle "vm" (mismo esquema que analytics.py).
+Indicadores de la VM para la vista de detalle "vm" (mismo esquema que app/analytics).
 
 Responde a la pregunta "¿caben más servicios?": cuánto se usa de CPU, RAM y disco, si hay
 saturación real (PSI: tiempo que los procesos esperan por un recurso) y una estimación de
@@ -8,13 +8,13 @@ cuántos servicios como los actuales caben antes de llegar a los umbrales cómod
 
 import math
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from analytics import kpi, pctl
-from history import History
-from host_stats import HostSampler
-from pricing import TZ, TZ_NAME
+from app.analytics.common import kpi, pctl
+from app.collectors.host import HostSampler
+from app.config import TZ, TZ_NAME
+from app.storage import History
 
 # Umbrales "cómodos": por encima, un pico (un build, un lote de mensajes) ya se siente
 CPU_LIMIT = 70.0
@@ -27,7 +27,7 @@ DAYS = 14
 
 
 def _dt(minute: str) -> datetime:
-    return datetime.strptime(minute, "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc)
+    return datetime.strptime(minute, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC)
 
 
 def _iso(dt: datetime) -> str:
@@ -68,7 +68,7 @@ def _series(buckets: list[list[dict]], fn) -> list[float | None]:
 
 
 def build_vm(history: History, sampler: HostSampler, now: datetime | None = None) -> dict[str, Any]:
-    now = (now or datetime.now(timezone.utc)).replace(second=0, microsecond=0)
+    now = (now or datetime.now(UTC)).replace(second=0, microsecond=0)
     since_7d = now - timedelta(days=7)
     since_24 = now - timedelta(hours=24)
     rows = history.vm_minutes(_iso(now - timedelta(days=DAYS)))
@@ -125,15 +125,17 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
     containers = []
     for name, v in crow.items():
         cur = live_c.get(name)
-        containers.append({
-            "name": name,
-            "cpu_avg": sum(v["cpu"]) / len(v["cpu"]),
-            "cpu_p95": pctl(v["cpu"], 0.95),
-            "cpu_max": max(v["cpu_max"]),
-            "mem_now": cur["mem"] if cur else None,
-            "mem_avg": sum(v["mem"]) / len(v["mem"]),
-            "mem_max": max(v["mem"]),
-        })
+        containers.append(
+            {
+                "name": name,
+                "cpu_avg": sum(v["cpu"]) / len(v["cpu"]),
+                "cpu_p95": pctl(v["cpu"], 0.95),
+                "cpu_max": max(v["cpu_max"]),
+                "mem_now": cur["mem"] if cur else None,
+                "mem_avg": sum(v["mem"]) / len(v["mem"]),
+                "mem_max": max(v["mem"]),
+            }
+        )
     containers.sort(key=lambda c: -(c["mem_now"] if c["mem_now"] is not None else c["mem_avg"]))
 
     # --- ¿cuántos servicios más caben? (con el perfil promedio de las apps actuales) ---
@@ -155,23 +157,48 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
 
     kpis = [
         kpi(f"Uso de la VM · recurso más cargado: {limiting}", loads[limiting][0], "pct", verdict, vstatus),
-        kpi("CPU (p95 24 h)", cpu_use, "pct",
+        kpi(
+            "CPU (p95 24 h)",
+            cpu_use,
+            "pct",
             f"ahora {cpu_now:.1f} % · prom {cpu_avg:.1f} % · pico {cpu_peak:.0f} % · {ncpu} vCPU",
-            _status(cpu_use, CPU_WARN, CPU_LIMIT)),
-        kpi("RAM (pico 24 h)", mem_use, "pct",
+            _status(cpu_use, CPU_WARN, CPU_LIMIT),
+        ),
+        kpi(
+            "RAM (pico 24 h)",
+            mem_use,
+            "pct",
             f"ahora {_gb(mem_now)} de {_gb(mem_total)} · sin contar caché",
-            _status(mem_use, MEM_WARN, MEM_LIMIT)),
-        kpi("Disco", disk_use, "pct", f"{_gb(disk_used)} de {_gb(disk_total)} · libres {_gb(disk_total - disk_used)}",
-            _status(disk_use, DISK_WARN, DISK_LIMIT)),
-        kpi("Carga 15 min por vCPU", round(load15 / ncpu, 2), "num2",
+            _status(mem_use, MEM_WARN, MEM_LIMIT),
+        ),
+        kpi(
+            "Disco",
+            disk_use,
+            "pct",
+            f"{_gb(disk_used)} de {_gb(disk_total)} · libres {_gb(disk_total - disk_used)}",
+            _status(disk_use, DISK_WARN, DISK_LIMIT),
+        ),
+        kpi(
+            "Carga 15 min por vCPU",
+            round(load15 / ncpu, 2),
+            "num2",
             f"load {load15:.2f} / {ncpu} vCPU · más de 1.0 = hay cola",
-            _status(load15 / ncpu, 0.7, 1.0)),
-        kpi("Saturación PSI (pico 24 h)", round(psi_max, 1), "pct",
+            _status(load15 / ncpu, 0.7, 1.0),
+        ),
+        kpi(
+            "Saturación PSI (pico 24 h)",
+            round(psi_max, 1),
+            "pct",
             f"tiempo esperando · CPU {psi['cpu']:.1f} % · RAM {psi['mem']:.1f} % · disco {psi['io']:.1f} %",
-            _status(psi_max, 10, 25)),
-        kpi("Swap usada", swap_used, "bytes",
+            _status(psi_max, 10, 25),
+        ),
+        kpi(
+            "Swap usada",
+            swap_used,
+            "bytes",
             f"de {_gb(swap_total)} · si crece, falta RAM",
-            _status(_pct(swap_used, swap_total), 10, 40) if swap_total else None),
+            _status(_pct(swap_used, swap_total), 10, 40) if swap_total else None,
+        ),
         kpi("Espacio para más servicios (estimado)", room_txt, "text", room_sub),
     ]
 
@@ -202,14 +229,21 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
     ]
 
     total_mem_c = sum(c["mem_now"] or 0 for c in containers)
-    df_names = {"Images": "Imágenes", "Build Cache": "Caché de builds", "Local Volumes": "Volúmenes",
-                "Containers": "Contenedores"}
+    df_names = {
+        "Images": "Imágenes",
+        "Build Cache": "Caché de builds",
+        "Local Volumes": "Volúmenes",
+        "Containers": "Contenedores",
+    }
     sections = [
         {
             "type": "lines",
             "title": "CPU · últimas 24 h",
             "subtitle": f"Promedio y pico por bloque de 5 min, % de las {ncpu} vCPU",
-            "x": x24, "x_fmt": "time", "fmt": "pct", "max": 100,
+            "x": x24,
+            "x_fmt": "time",
+            "fmt": "pct",
+            "max": 100,
             "series": [
                 {"label": "Promedio", "values": _series(b24, lambda b: sum(r["cpu_avg"] for r in b) / len(b))},
                 {"label": "Pico", "values": _series(b24, lambda b: max(r["cpu_max"] for r in b))},
@@ -220,7 +254,10 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
             "type": "lines",
             "title": "RAM · últimas 24 h",
             "subtitle": f"Memoria ocupada por procesos (sin caché), % de {_gb(mem_total)}",
-            "x": x24, "x_fmt": "time", "fmt": "pct", "max": 100,
+            "x": x24,
+            "x_fmt": "time",
+            "fmt": "pct",
+            "max": 100,
             "series": [{"label": "RAM usada", "values": _series(b24, lambda b: max(_mem_pct(r) for r in b))}],
             "thresholds": [{"value": MEM_LIMIT, "label": f"umbral {MEM_LIMIT:.0f} %"}],
         },
@@ -229,7 +266,10 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
             "title": "Últimos 7 días",
             "subtitle": "Pico por hora: son los momentos que deciden si cabe otro servicio",
             "width": "full",
-            "x": x7, "x_fmt": "datetime", "fmt": "pct", "max": 100,
+            "x": x7,
+            "x_fmt": "datetime",
+            "fmt": "pct",
+            "max": 100,
             "series": [
                 {"label": "CPU pico", "values": _series(b7, lambda b: max(r["cpu_max"] for r in b))},
                 {"label": "RAM pico", "values": _series(b7, lambda b: max(_mem_pct(r) for r in b))},
@@ -281,8 +321,15 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
                 {"label": "% de la RAM", "fmt": "pct"},
             ],
             "rows": [
-                [c["name"], round(c["cpu_avg"], 2), round(c["cpu_p95"], 2), round(c["cpu_max"], 1),
-                 c["mem_now"], c["mem_max"], _pct(c["mem_max"], mem_total)]
+                [
+                    c["name"],
+                    round(c["cpu_avg"], 2),
+                    round(c["cpu_p95"], 2),
+                    round(c["cpu_max"], 1),
+                    c["mem_now"],
+                    c["mem_max"],
+                    _pct(c["mem_max"], mem_total),
+                ]
                 for c in containers
             ],
             "empty": "Esperando la primera lectura de docker stats.",
@@ -312,7 +359,7 @@ def build_vm(history: History, sampler: HostSampler, now: datetime | None = None
         "service": "vm",
         "title": "VM · Desempeño del servidor",
         "status": "running",
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "tz": TZ_NAME,
         "coverage": {
             "first": first + "Z" if first else None,

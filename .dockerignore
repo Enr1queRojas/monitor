@@ -5,3 +5,4 @@ __pycache__/
 .git/
 README.md
 data/
+.ruff_cache/

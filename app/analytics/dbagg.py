@@ -1,0 +1,431 @@
+"""Indicadores de dbagg: costo por camino (atajo / JEV / OpenAI), latencia, rutas."""
+
+from collections import Counter, defaultdict
+from datetime import datetime
+from typing import Any
+
+from app.analytics.common import (
+    DAYS,
+    Window,
+    coverage,
+    kpi,
+    local,
+    money,
+    parse_ts,
+    pctl,
+    ratio,
+)
+from app.config import TZ_NAME
+from app.parsers.common import KV_RE
+from app.pricing import TIER_LABELS, TIERS, cache_savings, call_cost, price_for, tier_of
+from app.storage import History
+
+
+def _new_request(ts: str) -> dict[str, Any]:
+    return {
+        "start": ts,
+        "end": None,
+        "calls": [],
+        "route": None,
+        "confidence": None,
+        "answer": None,
+        "flags": set(),
+    }
+
+
+def build_dbagg(history: History, now: datetime | None = None) -> dict[str, Any]:
+    svc = "dbagg-dbagg-1"
+    w = Window(now)
+    rows = history.lines(svc)
+
+    requests: list[dict[str, Any]] = []
+    orphan_calls: list[dict[str, Any]] = []
+    stage_counts_30: Counter = Counter()
+    gaps_30: Counter = Counter()
+    cur: dict[str, Any] | None = None
+
+    for ts, line in rows:
+        kv = dict(KV_RE.findall(line))
+        stage = kv.get("stage")
+        if not stage:
+            continue
+        dt = local(ts)
+        if w.in_30(dt):
+            stage_counts_30[stage] += 1
+            if stage == "gap_logged":
+                gaps_30[kv.get("category", "sin_categoria")] += 1
+
+        if stage in ("message_accepted", "voice_accepted"):
+            # Una nota de voz abre con voice_accepted (sin message_accepted); si después
+            # llegara un message_accepted del mismo flujo, no se parte en dos mensajes.
+            continuing_voice = (
+                stage == "message_accepted"
+                and cur is not None
+                and "voice" in cur["flags"]
+                and all(c["task"] == "transcription" for c in cur["calls"])
+            )
+            if not continuing_voice:
+                if cur:
+                    requests.append(cur)  # quedó sin send_ok
+                cur = _new_request(ts)
+                if stage == "voice_accepted":
+                    cur["flags"].add("voice")
+        elif stage == "provider_usage":
+            inp = int(kv["input_tokens"]) if kv.get("input_tokens", "None").isdigit() else 0
+            cached = int(kv["cached_input_tokens"]) if kv.get("cached_input_tokens", "None").isdigit() else 0
+            out = int(kv["output_tokens"]) if kv.get("output_tokens", "None").isdigit() else 0
+            try:
+                dur = float(kv.get("duration_ms", ""))
+            except ValueError:
+                dur = None
+            call = {
+                "ts": ts,
+                "provider": (kv.get("provider") or "").lower(),
+                "model": kv.get("model"),
+                "task": kv.get("task") or "otro",
+                "status": kv.get("status"),
+                "input": inp,
+                "cached": cached,
+                "output": out,
+                "total": inp + out,
+                "duration_ms": dur,
+            }
+            call["cost"] = call_cost(call["provider"], call["model"], inp, cached, out)
+            call["savings"] = cache_savings(call["provider"], call["model"], cached)
+            (cur["calls"] if cur else orphan_calls).append(call)
+        elif cur is not None:
+            if stage == "routing_selected":
+                cur["route"] = kv.get("route")
+                try:
+                    cur["confidence"] = float(kv.get("confidence", ""))
+                except ValueError:
+                    pass
+            elif stage == "business_answer":
+                cur["answer"] = kv.get("status")
+            elif stage == "send_ok":
+                cur["end"] = ts
+                requests.append(cur)
+                cur = None
+            else:
+                cur["flags"].add(stage)
+    if cur:
+        requests.append(cur)
+
+    for r in requests:
+        r["tier"] = tier_of(r["calls"])
+        r["cost"] = sum(c["cost"] for c in r["calls"])
+        r["openai_tokens"] = sum(c["total"] for c in r["calls"] if c["provider"].startswith("openai"))
+        r["dt"] = local(r["start"])
+        r["resp_s"] = (parse_ts(r["end"]) - parse_ts(r["start"])).total_seconds() if r["end"] else None
+
+    all_calls = [c for r in requests for c in r["calls"]] + orphan_calls
+    r30 = [r for r in requests if w.in_30(r["dt"])]
+    c30 = [c for c in all_calls if w.in_30(local(c["ts"]))]
+
+    cost_total = sum(c["cost"] for c in all_calls)
+    cost_30 = sum(c["cost"] for c in c30)
+    cost_mtd = sum(c["cost"] for c in all_calls if w.in_month(local(c["ts"])))
+    savings_total = sum(c["savings"] for c in all_calls)
+    oai_in = sum(c["input"] for c in all_calls if c["provider"] == "openai")
+    oai_cached = sum(c["cached"] for c in all_calls if c["provider"] == "openai")
+    delivered_30 = [r for r in r30 if r["end"]]
+    resp_30 = [r["resp_s"] for r in delivered_30 if r["resp_s"] is not None]
+    paid_30 = [r for r in r30 if r["cost"] > 0]
+    free_30 = [r for r in r30 if r["tier"] in ("atajo", "jev")]
+
+    tier_keys = [k for k, _ in TIERS]
+    by_tier = {k: [r for r in r30 if r["tier"] == k] for k in tier_keys}
+
+    kpis = [
+        kpi("Costo total", cost_total, "usd", f"desde {local(rows[0][0]).strftime('%d %b %Y')}" if rows else None),
+        kpi("Costo últimos 30 días", cost_30, "usd", f"{len(r30)} mensajes"),
+        kpi(
+            "Mes en curso",
+            cost_mtd,
+            "usd",
+            f"proyección al cierre {money(w.month_projection(cost_mtd))}",
+        ),
+        kpi(
+            "Costo por mensaje (30 d)",
+            cost_30 / len(r30) if r30 else 0,
+            "usd",
+            f"{money(sum(r['cost'] for r in paid_30) / len(paid_30))} en los que usaron OpenAI" if paid_30 else None,
+        ),
+        kpi("Mensajes sin costo OpenAI", ratio(len(free_30), len(r30)), "pct", "atajo + solo JEV (30 d)"),
+        kpi(
+            "Ahorro por caché",
+            savings_total,
+            "usd",
+            f"cache hit OpenAI {ratio(oai_cached, oai_in)}%",
+        ),
+        kpi(
+            "Respuesta p50 / p95",
+            f"{pctl(resp_30, 0.5):.1f} s / {pctl(resp_30, 0.95):.1f} s",
+            "text",
+            "de mensaje aceptado a enviado (30 d)",
+        ),
+        kpi(
+            "Tasa de respuesta",
+            ratio(len(delivered_30), len(r30)),
+            "pct",
+            f"{len(delivered_30)} de {len(r30)} con send_ok",
+            "good" if not r30 or len(delivered_30) / len(r30) >= 0.98 else "warning",
+        ),
+    ]
+
+    # Distribución por tier
+    segbar = {
+        "type": "segbar",
+        "width": "half",
+        "title": "Cuánto va por cada camino",
+        "subtitle": "Últimos 30 días · % de mensajes y % del costo",
+        "keys": tier_keys,
+        "bars": [
+            {
+                "label": "Mensajes",
+                "fmt": "int",
+                "parts": [{"key": k, "label": TIER_LABELS[k], "value": len(by_tier[k])} for k in tier_keys],
+            },
+            {
+                "label": "Costo",
+                "fmt": "usd",
+                "parts": [
+                    {"key": k, "label": TIER_LABELS[k], "value": sum(r["cost"] for r in by_tier[k])} for k in tier_keys
+                ],
+            },
+        ],
+    }
+    tier_table = {
+        "type": "table",
+        "width": "half",
+        "title": "Detalle por camino",
+        "subtitle": "Últimos 30 días",
+        "columns": [
+            {"label": "Camino", "fmt": "key"},
+            {"label": "Mensajes", "fmt": "int"},
+            {"label": "% msgs", "fmt": "pct"},
+            {"label": "Costo", "fmt": "usd"},
+            {"label": "% costo", "fmt": "pct"},
+            {"label": "$/msg", "fmt": "usd"},
+            {"label": "Resp. p50", "fmt": "s"},
+        ],
+        "rows": [
+            [
+                {"key": k, "label": TIER_LABELS[k]},
+                len(by_tier[k]),
+                ratio(len(by_tier[k]), len(r30)),
+                sum(r["cost"] for r in by_tier[k]),
+                ratio(sum(r["cost"] for r in by_tier[k]), cost_30),
+                sum(r["cost"] for r in by_tier[k]) / len(by_tier[k]) if by_tier[k] else 0,
+                pctl([r["resp_s"] for r in by_tier[k] if r["resp_s"] is not None], 0.5),
+            ]
+            for k in tier_keys
+        ],
+    }
+
+    cost_daily = {k: [0.0] * DAYS for k in tier_keys}
+    msgs_daily = {k: [0] * DAYS for k in tier_keys}
+    for r in requests:
+        i = w.day_index(r["dt"])
+        if i is not None:
+            cost_daily[r["tier"]][i] += r["cost"]
+            msgs_daily[r["tier"]][i] += 1
+    daily_cost = {
+        "type": "stacked_daily",
+        "width": "half",
+        "title": "Costo diario",
+        "subtitle": "USD por día, por camino",
+        "fmt": "usd",
+        "days": w.day_keys(),
+        "series": [
+            {"key": k, "label": TIER_LABELS[k], "values": [round(v, 6) for v in cost_daily[k]]} for k in tier_keys
+        ],
+    }
+    daily_msgs = {
+        "type": "stacked_daily",
+        "width": "half",
+        "title": "Mensajes diarios",
+        "subtitle": "Mensajes atendidos por día, por camino",
+        "fmt": "int",
+        "days": w.day_keys(),
+        "series": [{"key": k, "label": TIER_LABELS[k], "values": msgs_daily[k]} for k in tier_keys],
+    }
+
+    by_task: dict[str, list[dict]] = defaultdict(list)
+    for c in c30:
+        by_task[f"{c['provider']} · {c['task']}"].append(c)
+    task_bars = {
+        "type": "hbars",
+        "width": "half",
+        "title": "Costo por tarea de modelo",
+        "subtitle": "Últimos 30 días",
+        "fmt": "usd",
+        "items": sorted(
+            (
+                {
+                    "label": k,
+                    "value": sum(c["cost"] for c in v),
+                    "sub": f"{len(v)} llamadas · {sum(c['total'] for c in v):,} tok",
+                }
+                for k, v in by_task.items()
+            ),
+            key=lambda it: -it["value"],
+        ),
+    }
+    latency_table = {
+        "type": "table",
+        "width": "half",
+        "title": "Latencia por modelo y tarea",
+        "subtitle": "Últimos 30 días",
+        "columns": [
+            {"label": "Modelo · tarea", "fmt": "text"},
+            {"label": "Llamadas", "fmt": "int"},
+            {"label": "p50", "fmt": "ms"},
+            {"label": "p95", "fmt": "ms"},
+            {"label": "Máx", "fmt": "ms"},
+        ],
+        "rows": sorted(
+            (
+                [
+                    k,
+                    len(v),
+                    pctl([c["duration_ms"] for c in v if c["duration_ms"] is not None], 0.5),
+                    pctl([c["duration_ms"] for c in v if c["duration_ms"] is not None], 0.95),
+                    max((c["duration_ms"] or 0) for c in v),
+                ]
+                for k, v in by_task.items()
+            ),
+            key=lambda row: -row[1],
+        ),
+    }
+
+    by_route: dict[str, list[dict]] = defaultdict(list)
+    for r in r30:
+        by_route[r["route"] or "(sin ruteo)"].append(r)
+    route_table = {
+        "type": "table",
+        "width": "half",
+        "title": "Rutas de negocio",
+        "subtitle": "Últimos 30 días · confianza que dio JEV y cuántas veces hubo que caer a OpenAI",
+        "columns": [
+            {"label": "Ruta", "fmt": "text"},
+            {"label": "Mensajes", "fmt": "int"},
+            {"label": "% fallback", "fmt": "pct"},
+            {"label": "Conf. JEV", "fmt": "num2"},
+            {"label": "Costo", "fmt": "usd"},
+            {"label": "$/msg", "fmt": "usd"},
+        ],
+        "rows": sorted(
+            (
+                [
+                    k,
+                    len(v),
+                    ratio(sum(1 for r in v if r["tier"] == "openai"), len(v)),
+                    (
+                        sum(r["confidence"] for r in v if r["confidence"] is not None)
+                        / max(1, sum(1 for r in v if r["confidence"] is not None))
+                    ),
+                    sum(r["cost"] for r in v),
+                    sum(r["cost"] for r in v) / len(v),
+                ]
+                for k, v in by_route.items()
+            ),
+            key=lambda row: -row[1],
+        ),
+    }
+
+    hours = [0] * 24
+    for r in r30:
+        hours[r["dt"].hour] += 1
+    hours_chart = {
+        "type": "columns",
+        "width": "half",
+        "title": "Mensajes por hora del día",
+        "subtitle": f"Últimos 30 días · hora local ({TZ_NAME})",
+        "fmt": "int",
+        "categories": [f"{h:02d}" for h in range(24)],
+        "values": hours,
+    }
+
+    answered = sum(1 for r in r30 if r["answer"] == "answered")
+    clar = sum(1 for r in r30 if r["answer"] == "needs_clarification")
+    quality = {
+        "type": "hbars",
+        "width": "half",
+        "title": "Resultado de las respuestas",
+        "subtitle": "Últimos 30 días",
+        "fmt": "int",
+        "items": [
+            {"label": "Respondidos (send_ok)", "value": len(delivered_30)},
+            {"label": "Respuesta de negocio completa", "value": answered},
+            {"label": "Pidió aclaración al cliente", "value": clar},
+            {"label": "Cliente no encontrado (reintento)", "value": stage_counts_30["customer_not_found_retry"]},
+            {"label": "Pidió fechas del estado de cuenta", "value": stage_counts_30["statement_needs_dates"]},
+            {"label": "Documentos enviados", "value": stage_counts_30["document_ok"]},
+            {"label": "Notas de voz transcritas", "value": stage_counts_30["voice_transcribed"]},
+            {
+                "label": "Duplicados / rate limit ignorados",
+                "value": stage_counts_30["ignored_duplicate_rate_or_length"],
+            },
+            *[{"label": f"Gap: {k}", "value": v} for k, v in gaps_30.most_common()],
+        ],
+    }
+
+    top = sorted(r30, key=lambda r: -r["cost"])[:8]
+    top_table = {
+        "type": "table",
+        "width": "full",
+        "title": "Mensajes más caros",
+        "subtitle": "Últimos 30 días",
+        "columns": [
+            {"label": "Fecha", "fmt": "ts"},
+            {"label": "Ruta", "fmt": "text"},
+            {"label": "Camino", "fmt": "key"},
+            {"label": "Llamadas", "fmt": "int"},
+            {"label": "Tokens OpenAI", "fmt": "tok"},
+            {"label": "Costo", "fmt": "usd"},
+            {"label": "Respuesta", "fmt": "s"},
+        ],
+        "rows": [
+            [
+                r["start"],
+                r["route"] or "—",
+                {"key": r["tier"], "label": TIER_LABELS[r["tier"]]},
+                len(r["calls"]),
+                r["openai_tokens"],
+                r["cost"],
+                r["resp_s"],
+            ]
+            for r in top
+        ],
+    }
+
+    p = price_for("openai", "gpt-4.1-mini")
+    j = price_for("jev", "jev")
+    return {
+        "service": svc,
+        "title": "dbagg · Agente de cobranza y estados de cuenta",
+        "generated_at": w.now.isoformat(timespec="seconds"),
+        "tz": TZ_NAME,
+        "coverage": coverage(rows),
+        "notes": [
+            f"Costos estimados con precio público de gpt-4.1-mini: ${p['input']}/${p['cached']}/${p['output']} "
+            f"por 1M tokens (entrada / caché / salida). JEV: ${j['input']}/${j['output']} (modelo propio). "
+            "Ajustable con PRICES_JSON.",
+            "Un mensaje va de message_accepted a send_ok. Camino: atajo = sin modelo; solo JEV; "
+            "JEV + OpenAI = JEV rutea y OpenAI extrae; OpenAI (fallback) = OpenAI tuvo que rutear.",
+        ],
+        "kpis": kpis,
+        "sections": [
+            segbar,
+            tier_table,
+            daily_cost,
+            daily_msgs,
+            task_bars,
+            latency_table,
+            route_table,
+            hours_chart,
+            quality,
+            top_table,
+        ],
+    }

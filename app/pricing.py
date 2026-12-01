@@ -10,7 +10,6 @@ Las claves se buscan por modelo exacto, luego por proveedor.
 import json
 import os
 from typing import Any
-from zoneinfo import ZoneInfo
 
 # Precio público de OpenAI para gpt-4.1-mini. JEV corre como modelo propio: costo 0
 # salvo que se configure otra cosa.
@@ -24,9 +23,6 @@ DEFAULT_PRICES: dict[str, dict[str, float]] = {
 
 # ventasgg no registra el modelo que usa con la API Responses de OpenAI
 VENTAS_MODEL = os.getenv("VENTAS_MODEL", "gpt-4.1-mini")
-
-TZ_NAME = os.getenv("MONITOR_TZ", "America/Mexico_City")
-TZ = ZoneInfo(TZ_NAME)
 
 
 def _load_prices() -> dict[str, dict[str, float]]:
@@ -97,9 +93,7 @@ def tier_of(calls: list[dict[str, Any]]) -> str:
         return "atajo"
     if "openai" not in providers:
         return "jev"
-    openai_routing = any(
-        _family(c.get("provider")) == "openai" and c.get("task") == "routing" for c in calls
-    )
+    openai_routing = any(_family(c.get("provider")) == "openai" and c.get("task") == "routing" for c in calls)
     if openai_routing or "jev" not in providers:
         return "openai"
     return "jev_openai"
