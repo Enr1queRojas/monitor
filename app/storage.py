@@ -14,7 +14,6 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
 _FRACTION_RE = re.compile(r"\.(\d+)Z$")
@@ -157,14 +156,6 @@ class History:
         with self._lock:
             return self._conn.execute(q + " ORDER BY ts", args).fetchall()
 
-    def recent_lines(self, service: str, limit: int) -> Iterator[tuple[str, str]]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT ts, line FROM lines WHERE service = ? ORDER BY ts DESC LIMIT ?",
-                (service, limit),
-            ).fetchall()
-        return reversed(rows)
-
     def heartbeat_minutes(self, service: str, since: str | None = None) -> list[tuple[str, int, str]]:
         q = "SELECT minute, n, last_ts FROM heartbeats WHERE service = ?"
         args: list[str] = [service]
@@ -190,7 +181,7 @@ class History:
                 (since[:16],),
             ).fetchall()
 
-    def heartbeat_summary(self, service: str, since: str) -> tuple[str | None, int]:
+    def heartbeat_summary(self, service: str, since: str = "") -> tuple[str | None, int]:
         with self._lock:
             row = self._conn.execute(
                 "SELECT max(last_ts), coalesce(sum(n), 0) FROM heartbeats WHERE service = ? AND minute >= ?",

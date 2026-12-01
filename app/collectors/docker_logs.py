@@ -147,28 +147,3 @@ def start_log_readers(
         t.start()
         threads.append(t)
     return threads
-
-
-if __name__ == "__main__":
-    from parsers import parse_line
-    from state import DEFAULT_SERVICES
-
-    def handle_log(container: str, ts: str, msg: str) -> None:
-        if msg.startswith("[monitor]"):
-            print(f"[--:--:--] [{container}] {msg}")
-            return
-        ev = parse_line(container, msg, ts)
-        # Oculta heartbeats y assets estáticos para validar señales útiles en consola
-        if not ev or ev["kind"] in ("heartbeat", "static"):
-            return
-        short_ts = ev["ts"][11:19] if len(ev["ts"]) >= 19 else "--:--:--"
-        alert_txt = f" | ALERT: {ev['alert']}" if ev.get("alert") else ""
-        print(f"[{short_ts}] [{ev['service']}] [{ev['severity'].upper()}] {ev['summary']}{alert_txt}")
-
-    print("Leyendo logs en vivo... (Ctrl+C para salir)")
-    start_log_readers(list(DEFAULT_SERVICES), handle_log, tail=25)
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\nDetenido por el usuario.")

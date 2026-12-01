@@ -29,16 +29,21 @@ def _sort_key(ev: dict[str, Any]) -> datetime:
     return _parse_ts(ev.get("ts")) or _EPOCH
 
 
-def _push_sample(samples: list[float], value: float, limit: int) -> None:
-    samples.append(value)
-    if len(samples) > limit:
-        samples.pop(0)
+def _new_stat() -> dict[str, float]:
+    """Promedio y máximo acumulados sobre todo el histórico (sin guardar cada muestra)."""
+    return {"n": 0, "sum": 0.0, "max": 0.0}
 
 
-def _avg_max(samples: list[float], digits: int = 1) -> tuple[float, float]:
-    if not samples:
+def _add_sample(stat: dict[str, float], value: float) -> None:
+    stat["n"] += 1
+    stat["sum"] += value
+    stat["max"] = max(stat["max"], value)
+
+
+def _avg_max(stat: dict[str, float], digits: int = 1) -> tuple[float, float]:
+    if not stat["n"]:
         return 0.0, 0.0
-    return round(sum(samples) / len(samples), digits), round(max(samples), digits)
+    return round(stat["sum"] / stat["n"], digits), round(stat["max"], digits)
 
 
 class MonitorState:
@@ -47,11 +52,9 @@ class MonitorState:
         services: list[str] | None = None,
         max_events: int = 500,
         max_alerts: int = 80,
-        max_latency_samples: int = 200,
     ) -> None:
         self._lock = threading.Lock()
         self._services = services or list(SERVICES)
-        self._max_latency_samples = max_latency_samples
         self.events: deque[dict[str, Any]] = deque(maxlen=max_events)
         self.alerts: deque[dict[str, Any]] = deque(maxlen=max_alerts)
         self.by_service: dict[str, dict[str, Any]] = {name: self._empty_service_state(name) for name in self._services}
@@ -75,9 +78,9 @@ class MonitorState:
                 "tokens": defaultdict(int),  # por proveedor: openai, jev
                 "openai_input_tokens": 0,
                 "openai_cached_tokens": 0,
-                "openai_latency": [],
-                "jev_latency": [],
-                "e2e_latency": [],  # message_accepted -> send_ok, en segundos
+                "openai_latency": _new_stat(),
+                "jev_latency": _new_stat(),
+                "e2e_latency": _new_stat(),  # message_accepted -> send_ok, en segundos
                 "pending_accept": None,
                 "current_calls": None,  # llamadas del mensaje en curso (message_accepted -> send_ok)
                 "tiers": {k: {"count": 0, "cost": 0.0} for k, _ in TIERS},
@@ -106,7 +109,7 @@ class MonitorState:
                 }
 
     def prime_heartbeat(self, service: str, last_ts: str | None, count: int) -> None:
-        """Al arrancar desde la historia: último health check y cuántos hubo en 24 h."""
+        """Al arrancar desde la historia: último health check y cuántos hubo en total."""
         with self._lock:
             st = self.by_service.setdefault(service, self._empty_service_state(service))
             if last_ts:
@@ -174,7 +177,7 @@ class MonitorState:
             if metrics["pending_accept"]:
                 start, end = _parse_ts(metrics["pending_accept"]), _parse_ts(ts)
                 if start and end and end >= start:
-                    _push_sample(metrics["e2e_latency"], (end - start).total_seconds(), self._max_latency_samples)
+                    _add_sample(metrics["e2e_latency"], (end - start).total_seconds())
             calls = metrics["current_calls"]
             if calls is not None:
                 tier = metrics["tiers"][tier_of(calls)]
@@ -191,7 +194,7 @@ class MonitorState:
             duration = meta.get("duration_ms")
             if duration is not None:
                 key = "openai_latency" if provider == "openai" else "jev_latency"
-                _push_sample(metrics[key], float(duration), self._max_latency_samples)
+                _add_sample(metrics[key], float(duration))
 
             if provider == "openai":
                 metrics["openai_input_tokens"] += meta.get("input_tokens") or 0

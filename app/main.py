@@ -4,7 +4,6 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -25,7 +24,6 @@ from app.config import (
     DOCKER_STATS_INTERVAL,
     HOST,
     HOST_INTERVAL,
-    LOG_TAIL,
     MONITOR_DB,
     PORT,
     SERVICES,
@@ -164,11 +162,10 @@ def _bootstrap() -> None:
     """
     1. Completa la historia con lo que Docker tenga desde el último registro guardado
        (la primera vez, toda la historia del contenedor).
-    2. Carga el resumen en vivo con las últimas LOG_TAIL líneas guardadas.
+    2. Carga el resumen en vivo con toda la historia guardada.
     3. Sigue los logs desde ese punto.
     """
     since: dict[str, str | None] = {}
-    day_ago = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
     for svc in SERVICES:
         t0, n = time.monotonic(), 0
         try:
@@ -180,13 +177,17 @@ def _bootstrap() -> None:
         history.flush()
         log.warning("historia %s: %d líneas leídas de Docker en %.1fs", svc, n, time.monotonic() - t0)
 
-        for ts, line in history.recent_lines(svc, LOG_TAIL):
+        # Resumen en vivo = todo el histórico guardado, no una ventana de las últimas N líneas
+        t0, n = time.monotonic(), 0
+        for ts, line in history.lines(svc):
             store.ingest_event(parse_line(svc, line, ts))
-        hb_last, hb_count = history.heartbeat_summary(svc, day_ago)
+            n += 1
+        log.warning("resumen %s: %d líneas históricas en %.1fs", svc, n, time.monotonic() - t0)
+        hb_last, hb_count = history.heartbeat_summary(svc)
         store.prime_heartbeat(svc, hb_last, hb_count)
         since[svc] = history.last_ts(svc)
 
-    start_log_readers(containers=list(SERVICES), on_line=_on_log_line, tail=LOG_TAIL, since=since)
+    start_log_readers(containers=list(SERVICES), on_line=_on_log_line, tail=0, since=since)
     _ready.set()
     _schedule_broadcast()
 

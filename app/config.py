@@ -19,9 +19,8 @@ BASE_PATH = os.getenv("BASE_PATH", "/monitor").rstrip("/")
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8004"))
 
-# Historia persistente (SQLite) y resumen en vivo
+# Historia persistente (SQLite); el resumen en vivo se arma con toda ella
 MONITOR_DB = os.getenv("MONITOR_DB", str(ROOT / "data" / "monitor.db"))
-LOG_TAIL = int(os.getenv("LOG_TAIL", "200"))
 ANALYTICS_TTL = float(os.getenv("ANALYTICS_TTL", "15"))
 
 # Zona horaria para días, mes en curso y hora del día

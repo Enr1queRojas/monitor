@@ -27,7 +27,7 @@ monitor/
 ├── app/
 │   ├── main.py              FastAPI: index, /api/snapshot, /api/stream (SSE), /api/analytics/{vista}, /health
 │   ├── config.py            Variables de entorno generales (servicios, rutas, intervalos, zona horaria)
-│   ├── live_state.py        Resumen en vivo por servicio (últimas LOG_TAIL líneas + lo nuevo)
+│   ├── live_state.py        Resumen en vivo por servicio sobre todo el histórico guardado + lo nuevo
 │   ├── storage.py           Historia persistente en SQLite: logs, health checks por minuto, métricas de la VM
 │   ├── pricing.py           Precios por modelo, costo por llamada y caminos de dbagg
 │   ├── collectors/
@@ -71,7 +71,6 @@ En Cloudflare Zero Trust, la ruta del túnel del servidor es
 | Variable | Default | Uso |
 |---|---|---|
 | `BASE_PATH` | `/monitor` | Prefijo público; el túnel no lo recorta, el servidor sí |
-| `LOG_TAIL` | `200` | Líneas guardadas con que arranca el resumen en vivo |
 | `MONITOR_DB` | `data/monitor.db` | SQLite con la historia (en el contenedor: volumen `monitor-data` en `/data`) |
 | `MONITOR_TZ` | `America/Mexico_City` | Zona horaria para días, mes en curso y hora del día |
 | `PRICES_JSON` | precios públicos | USD por 1M tokens por modelo/proveedor, p. ej. `{"jev": {"input": 0.05, "output": 0.1}}` |

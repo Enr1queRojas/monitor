@@ -15,7 +15,6 @@ services:
       - monitor-data:/data
     environment:
       BASE_PATH: /monitor
-      LOG_TAIL: "200"
       MONITOR_DB: /data/monitor.db
       MONITOR_TZ: America/Mexico_City
 
