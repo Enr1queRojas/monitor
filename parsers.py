@@ -40,42 +40,6 @@ def _has_error_text(text: str) -> bool:
     return any(token in lowered for token in ("error", "traceback", "exception", "critical", "fatal"))
 
 
-def classify_hcvrp_route_tier(line: str, kv: dict[str, str]) -> str:
-    """
-    Clasifica la ruta/estrategia en hcvrp-hcvrp-1:
-    - shortcut_0tok: atajo sin consumo de tokens
-    - jev_plus_openai: flujo combinado jev + openai
-    - openai_only: flujo solo openai (mayor costo)
-    - other: no aplica o no identificado
-    """
-    route_val = (kv.get("route") or kv.get("strategy") or kv.get("mode") or kv.get("path_tier") or "").lower()
-    combined = f"{line.lower()} {route_val}"
-
-    shortcut_markers = (
-        "shortcut",
-        "atajo",
-        "bypass",
-        "zero_token",
-        "0_tokens",
-        "0 tokens",
-        "deterministic",
-        "cache_hit",
-    )
-    if any(m in combined for m in shortcut_markers):
-        return "shortcut_0tok"
-
-    has_jev = "jev" in combined
-    has_openai = "openai" in combined or "gpt" in combined
-
-    if "jev+openai" in combined or "hybrid" in combined or (has_jev and has_openai):
-        return "jev_plus_openai"
-
-    if "openai_only" in combined or "solo_openai" in combined or has_openai:
-        return "openai_only"
-
-    return "other"
-
-
 def parse_line(container: str, message: str, docker_ts: str = "") -> dict[str, Any] | None:
     line = message.strip()
     if not line:
@@ -119,13 +83,9 @@ def parse_dbagg(line: str, ts: str) -> dict[str, Any]:
     output_tokens = _to_int(kv.get("output_tokens"))
     cached_tokens = _to_int(kv.get("cached_input_tokens"))
 
-    if duration_ms is not None and duration_ms > 2000:
+    if duration_ms is not None and duration_ms > 2000 and stage == "provider_usage":
         severity = "warn"
         alert = f"Latencia alta ({duration_ms:.0f} ms) en {kv.get('task') or stage or 'dbagg'}"
-
-    if stage == "routing_selected" and confidence is not None and confidence < 0.75:
-        severity = "warn"
-        alert = f"Baja confianza de ruteo ({confidence:.2f}) -> {kv.get('route')}"
 
     if stage == "gap_logged":
         severity = "warn"
@@ -140,6 +100,10 @@ def parse_dbagg(line: str, ts: str) -> dict[str, Any]:
         summary = f"route={kv.get('route')} conf={kv.get('confidence')} shadow={kv.get('shadow')}"
     elif stage == "gap_logged":
         summary = f"gap category={kv.get('category')}"
+    elif stage == "business_answer":
+        summary = f"business_answer status={kv.get('status')}"
+    elif stage == "statement_ready":
+        summary = f"statement_ready rows={kv.get('rows')}"
     else:
         summary = stage or line[:160]
 
@@ -164,6 +128,7 @@ def parse_dbagg(line: str, ts: str) -> dict[str, Any]:
             "output_tokens": output_tokens,
             "cached_input_tokens": cached_tokens,
             "confidence": confidence,
+            "status": kv.get("status"),
         },
     }
 
@@ -221,80 +186,92 @@ def parse_ventasgg(line: str, ts: str) -> dict[str, Any]:
     }
 
 
-def parse_hcvrp(line: str, ts: str) -> dict[str, Any]:
-    kv = dict(KV_RE.findall(line))
-    route_tier = classify_hcvrp_route_tier(line, kv)
-    total_tokens = _to_int(kv.get("total_tokens"))
-    if route_tier == "shortcut_0tok" and total_tokens is None:
-        total_tokens = 0
+def _hcvrp_action(method: str, path: str) -> str:
+    """Clasifica una petición HTTP de hcvrp (planeador de rutas) por lo que hace el usuario."""
+    if path.startswith("/rutas/assets/"):
+        return "static"
+    if path == "/rutas":
+        return "redirect"  # 307 -> /rutas/, la carga real es la siguiente petición
+    if path == "/rutas/":
+        return "app_load"
+    if path == "/rutas/api/login":
+        return "login"
+    if path == "/rutas/api/me":
+        return "session_check"
+    if path.startswith("/rutas/api/plan/recalcular"):
+        return "plan_recalc"
+    if path == "/rutas/api/plan":
+        return "plan_view" if method == "GET" else "write"
+    if path.startswith("/rutas/api/orders") and method != "GET":
+        return "order_change"
+    return "read" if method == "GET" else "write"
 
+
+def parse_hcvrp(line: str, ts: str) -> dict[str, Any]:
+    # hcvrp solo registra access logs de uvicorn: no expone tokens ni proveedores LLM.
     m = UVICORN_ACCESS_RE.search(line)
     if m:
+        method = m.group("method")
         full_path = m.group("path")
         parsed_url = urlparse(full_path)
-        query_params = parse_qs(parsed_url.query)
-        plan_date = query_params.get("date", [None])[0]
+        path = parsed_url.path
+        plan_date = parse_qs(parsed_url.query).get("date", [None])[0]
         status = int(m.group("status"))
+        action = _hcvrp_action(method, path)
 
-        if parsed_url.path.startswith("/rutas/assets/") and status == 200:
-            return {
-                "ts": ts,
-                "service": "hcvrp-hcvrp-1",
-                "kind": "static",
-                "severity": "debug",
-                "summary": f"{m.group('method')} {parsed_url.path} -> {status}",
-                "alert": None,
-                "meta": {"path": parsed_url.path, "status": status},
-            }
+        if action == "login" and status >= 400:
+            action = "login_fail"
+        elif action == "login":
+            action = "login_ok"
 
-        severity = "error" if status >= 500 else ("warn" if status in (401, 403, 404) else "info")
-        alert = (
-            f"hcvrp {status} en {parsed_url.path}"
-            if status >= 500 or (status == 401 and "/login" in parsed_url.path)
-            else None
-        )
-        summary = f"{m.group('method')} {full_path} -> {status}"
+        if status >= 500:
+            severity, alert = "error", f"hcvrp HTTP {status} en {path}"
+        elif action == "login_fail":
+            severity, alert = "warn", f"Login fallido en hcvrp ({status})"
+        elif status >= 400 and action != "session_check":
+            severity, alert = "warn", None
+        elif action == "static":
+            severity, alert = "debug", None
+        elif method == "GET" and not (action == "app_load" and status < 300):
+            # Lecturas y polling del front (plan, flota, pedidos, sesión): se cuentan, no van al feed
+            severity, alert = "debug", None
+        else:
+            severity, alert = "info", None
+
+        summaries = {
+            "plan_recalc": f"Recálculo de plan {plan_date or ''} -> {status}",
+            "order_change": f"{method} {path.removeprefix('/rutas')} -> {status}",
+            "login_ok": "Login correcto",
+            "login_fail": f"Login fallido -> {status}",
+            "app_load": "Carga de la app /rutas",
+        }
+        summary = summaries.get(action) or f"{method} {full_path} -> {status}"
+
         return {
             "ts": ts,
             "service": "hcvrp-hcvrp-1",
-            "kind": "api",
+            "kind": "static" if action == "static" else "api",
             "severity": severity,
             "summary": summary,
             "alert": alert,
             "meta": {
-                "path": parsed_url.path,
+                "action": action,
+                "method": method,
+                "path": path,
                 "date": plan_date,
                 "status": status,
-                "route_tier": route_tier,
-                "total_tokens": total_tokens,
             },
         }
 
     is_err = _has_error_text(line)
-    severity = "error" if is_err else ("warn" if route_tier == "openai_only" else "info")
-    alert = (
-        f"Error en hcvrp-hcvrp-1"
-        if is_err
-        else ("hcvrp ejecutó ruta solo OpenAI (mayor costo)" if route_tier == "openai_only" else None)
-    )
-
-    if route_tier != "other":
-        summary = f"route_tier={route_tier}" + (f" tok={total_tokens}" if total_tokens is not None else "")
-    else:
-        summary = line[:180]
-
     return {
         "ts": ts,
         "service": "hcvrp-hcvrp-1",
-        "kind": "route_exec" if route_tier != "other" else "log",
-        "severity": severity,
-        "summary": summary,
-        "alert": alert,
-        "meta": {
-            "route_tier": route_tier,
-            "total_tokens": total_tokens,
-            "raw_kv": kv if kv else None,
-        },
+        "kind": "log",
+        "severity": "error" if is_err else "info",
+        "summary": line[:180],
+        "alert": "Error en hcvrp-hcvrp-1" if is_err else None,
+        "meta": {},
     }
 
 if __name__ == "__main__":
@@ -323,15 +300,11 @@ if __name__ == "__main__":
         ),
         (
             "hcvrp-hcvrp-1",
-            "INFO:     hcvrp route=atajo_deterministico total_tokens=0",
+            'INFO:     172.19.0.1:52510 - "POST /rutas/api/plan/recalcular?date=2026-12-01 HTTP/1.1" 202 Accepted',
         ),
         (
             "hcvrp-hcvrp-1",
-            "INFO:     hcvrp route=jev+openai total_tokens=1420",
-        ),
-        (
-            "hcvrp-hcvrp-1",
-            "INFO:     hcvrp route=solo_openai total_tokens=6800",
+            'INFO:     172.19.0.1:52510 - "GET /rutas/api/plan?date=2026-12-01 HTTP/1.1" 200 OK',
         ),
     ]
 

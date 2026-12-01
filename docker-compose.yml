@@ -13,4 +13,4 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       BASE_PATH: /monitor
-      LOG_TAIL: "20"
+      LOG_TAIL: "200"

@@ -93,7 +93,7 @@ async def lifespan(_app: FastAPI):
     start_log_readers(
         containers=list(DEFAULT_SERVICES),
         on_line=_on_log_line,
-        tail=int(os.getenv("LOG_TAIL", "20")),
+        tail=int(os.getenv("LOG_TAIL", "200")),
     )
     yield
 

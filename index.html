@@ -276,7 +276,15 @@
       font-weight: 650;
     }
 
-    /* Route Tier Breakdown (hcvrp) */
+    .detail-row {
+      font-size: 0.72rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .detail-row b { color: var(--text); font-weight: 600; }
+
+    /* Desglose por proveedor (dbagg: JEV / OpenAI) */
     .tier-stack {
       display: flex;
       flex-direction: column;
@@ -360,7 +368,7 @@
 
     .row-item {
       display: grid;
-      grid-template-columns: 64px auto 1fr;
+      grid-template-columns: 92px auto 1fr;
       align-items: center;
       gap: 10px;
       padding: 8px 10px;
@@ -383,7 +391,7 @@
       color: #fecdd3;
     }
 
-    .row-ts { color: var(--muted); }
+    .row-ts { color: var(--muted); white-space: nowrap; }
 
     .row-svc {
       padding: 2px 7px;
@@ -458,11 +466,23 @@
     let selectedService = "ALL";
     let latestSnapshot = null;
 
-    const fmtTime = (iso) => {
-      if (!iso) return "--:--:--";
-      const tIdx = iso.indexOf("T");
-      return tIdx >= 0 ? iso.slice(tIdx + 1, tIdx + 9) : iso.slice(0, 8);
+    // Docker manda RFC3339 con nanosegundos; se recorta a ms y se muestra en hora local.
+    const parseTs = (iso) => {
+      if (!iso) return null;
+      const d = new Date(String(iso).replace(/(\.\d{3})\d+/, "$1"));
+      return isNaN(d) ? null : d;
     };
+
+    const fmtTime = (iso) => {
+      const d = parseTs(iso);
+      if (!d) return "--:--:--";
+      const time = d.toLocaleTimeString("es-MX", { hour12: false });
+      if (d.toDateString() === new Date().toDateString()) return time;
+      const day = d.toLocaleDateString("es-MX", { day: "2-digit", month: "short" });
+      return `${day} ${time.slice(0, 5)}`;
+    };
+
+    const fmtNum = (n) => Number(n || 0).toLocaleString("es-MX");
 
     const esc = (v) =>
       String(v ?? "")
@@ -474,48 +494,89 @@
     const statusClass = (st) =>
       st === "running" ? "status-badge status-running" : "status-badge status-reconnecting";
 
+    const cardTop = (svc, role) => `
+      <div class="card-top">
+        <div>
+          <div class="svc-name">${esc(svc.name)}</div>
+          <div class="svc-role">${role}</div>
+        </div>
+        <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
+      </div>`;
+
     function renderDbAggCard(svc) {
       const db = svc.dbagg || {};
       const c = svc.counters || {};
-      const gapsText = Object.entries(db.gaps || {})
-        .map(([k, v]) => `${k}: ${v}`)
-        .join(" · ") || "Sin gaps";
+      const tk = db.tokens_by_provider || {};
+      const t = db.tiers || {};
+      const tier = (k) => t[k] || { count: 0, pct: 0, openai_tokens: 0 };
+      const jev = tier("jev_only"), mix = tier("jev_openai"), fb = tier("openai_fallback");
+
+      const routes = Object.entries(db.routes || {})
+        .map(([k, v]) => `${esc(k)} <b>${v}</b>`)
+        .join(" · ") || "—";
+      const gaps = Object.entries(db.gaps || {})
+        .map(([k, v]) => `${esc(k)} <b>${v}</b>`)
+        .join(" · ");
 
       return `
         <article class="card">
-          <div class="card-top">
-            <div>
-              <div class="svc-name">${esc(svc.name)}</div>
-              <div class="svc-role">Agentic Pipeline · LLM Routing &amp; Extraction</div>
-            </div>
-            <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
-          </div>
+          ${cardTop(svc, "Agentic Pipeline · Ruteo JEV + OpenAI")}
 
           <div class="hero-metric">
             <div>
-              <div class="hero-label">Tokens procesados</div>
-              <div class="hero-value">${(db.total_tokens || 0).toLocaleString()}</div>
+              <div class="hero-label">Tokens OpenAI</div>
+              <div class="hero-value">${fmtNum(tk.openai)}</div>
             </div>
-            <div class="hero-sub">Cache hit ${db.cache_pct ?? 0}%</div>
+            <div class="hero-sub">Cache hit ${db.openai_cache_pct ?? 0}%<br>JEV ${fmtNum(tk.jev)} tok</div>
+          </div>
+
+          <div class="tier-stack">
+            <div class="tier-bar" title="Requests por proveedores usados">
+              <div class="seg-shortcut" style="width:${jev.pct}%"></div>
+              <div class="seg-hybrid" style="width:${mix.pct}%"></div>
+              <div class="seg-openai" style="width:${fb.pct}%"></div>
+            </div>
+            <div class="tier-legend">
+              <div class="tier-item" title="JEV ruteó y respondió sin llamar a OpenAI">
+                <span><i class="dot" style="background:var(--ok)"></i>Solo JEV</span>
+                <b>${jev.count} · ${jev.pct}%</b>
+              </div>
+              <div class="tier-item" title="JEV ruteó y OpenAI hizo extracción / interpretación">
+                <span><i class="dot" style="background:var(--cyan)"></i>JEV + OpenAI</span>
+                <b>${mix.count} · ${fmtNum(mix.openai_tokens)}t</b>
+              </div>
+              <div class="tier-item" title="Confianza de JEV insuficiente: OpenAI re-ruteó">
+                <span><i class="dot" style="background:var(--warn)"></i>Fallback OpenAI</span>
+                <b>${fb.count} · ${fmtNum(fb.openai_tokens)}t</b>
+              </div>
+            </div>
           </div>
 
           <div class="metrics-2x2">
             <div class="mini-box">
-              <span>Latencia prom / máx</span>
-              <strong>${db.avg_duration_ms ?? 0} / ${db.max_duration_ms ?? 0} ms</strong>
-            </div>
-            <div class="mini-box">
-              <span>Entregas / Aceptados</span>
+              <span>Respondidos / Recibidos</span>
               <strong>${c["stage:send_ok"] || 0} / ${c["stage:message_accepted"] || 0}</strong>
             </div>
             <div class="mini-box">
-              <span>Gaps (${c["stage:gap_logged"] || 0})</span>
-              <strong>${esc(gapsText)}</strong>
+              <span>Respuesta prom / máx</span>
+              <strong>${db.e2e_avg_s ?? 0} / ${db.e2e_max_s ?? 0} s</strong>
+            </div>
+            <div class="mini-box">
+              <span>OpenAI prom / máx · JEV prom</span>
+              <strong>${Math.round(db.openai_avg_ms || 0)} / ${Math.round(db.openai_max_ms || 0)} · ${Math.round(db.jev_avg_ms || 0)} ms</strong>
             </div>
             <div class="mini-box">
               <span>Última actividad</span>
-              <strong>${fmtTime(svc.last_seen)}</strong>
+              <strong>${fmtTime(svc.last_activity || svc.last_seen)}</strong>
             </div>
+          </div>
+
+          <div class="detail-row">
+            Rutas: ${routes}<br>
+            Aclaraciones <b>${c["answer:needs_clarification"] || 0}</b> ·
+            Cliente no encontrado <b>${c["stage:customer_not_found_retry"] || 0}</b> ·
+            Duplicados ignorados <b>${c["stage:ignored_duplicate_rate_or_length"] || 0}</b>
+            ${gaps ? `<br>Gaps: ${gaps}` : ""}
           </div>
         </article>
       `;
@@ -526,20 +587,14 @@
       const errs = c.error || 0;
       return `
         <article class="card">
-          <div class="card-top">
-            <div>
-              <div class="svc-name">${esc(svc.name)}</div>
-              <div class="svc-role">Sales Bot · WhatsApp &amp; Graph API</div>
-            </div>
-            <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
-          </div>
+          ${cardTop(svc, "Sales Bot · WhatsApp &amp; Graph API")}
 
           <div class="hero-metric">
             <div>
               <div class="hero-label">Último heartbeat</div>
               <div class="hero-value">${fmtTime(svc.last_heartbeat)}</div>
             </div>
-            <div class="hero-sub">${errs === 0 ? "0 errores" : `${errs} errores`}</div>
+            <div class="hero-sub">${errs === 1 ? "1 error" : `${errs} errores`}<br>${fmtNum(c.heartbeat)} health OK</div>
           </div>
 
           <div class="metrics-2x2">
@@ -556,8 +611,8 @@
               <strong>${c.warn || 0}</strong>
             </div>
             <div class="mini-box">
-              <span>Última actividad</span>
-              <strong>${fmtTime(svc.last_seen)}</strong>
+              <span>Última actividad (sin health)</span>
+              <strong>${fmtTime(svc.last_activity)}</strong>
             </div>
           </div>
         </article>
@@ -566,64 +621,43 @@
 
     function renderHcvrpCard(svc) {
       const hc = svc.hcvrp || {};
-      const rc = hc.route_counts || {};
-      const rp = hc.route_pct || {};
-      const rt = hc.route_tokens || {};
-      const c = svc.counters || {};
-
-      const pShort = rp.shortcut_0tok ?? 0;
-      const pHybrid = rp.jev_plus_openai ?? 0;
-      const pOpenai = rp.openai_only ?? 0;
+      const a = hc.actions || {};
 
       return `
         <article class="card">
-          <div class="card-top">
-            <div>
-              <div class="svc-name">${esc(svc.name)}</div>
-              <div class="svc-role">Route Planner · Cost Tier &amp; API</div>
-            </div>
-            <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
-          </div>
+          ${cardTop(svc, "Route Planner · /rutas API")}
 
           <div class="hero-metric">
             <div>
-              <div class="hero-label">Rutas por atajo (0 tok)</div>
-              <div class="hero-value">${pShort}%</div>
+              <div class="hero-label">Consultas de plan</div>
+              <div class="hero-value">${fmtNum(a.plan_view)}</div>
             </div>
-            <div class="hero-sub">${(hc.total_tokens || 0).toLocaleString()} tok total</div>
-          </div>
-
-          <div class="tier-stack">
-            <div class="tier-bar" title="Distribución de rutas">
-              <div class="seg-shortcut" style="width:${pShort}%"></div>
-              <div class="seg-hybrid" style="width:${pHybrid}%"></div>
-              <div class="seg-openai" style="width:${pOpenai}%"></div>
-            </div>
-            <div class="tier-legend">
-              <div class="tier-item">
-                <span><i class="dot" style="background:var(--ok)"></i>Atajo (0t)</span>
-                <b>${rc.shortcut_0tok || 0} · ${pShort}%</b>
-              </div>
-              <div class="tier-item">
-                <span><i class="dot" style="background:var(--cyan)"></i>JEV+OAI</span>
-                <b>${rc.jev_plus_openai || 0} · ${rt.jev_plus_openai || 0}t</b>
-              </div>
-              <div class="tier-item">
-                <span><i class="dot" style="background:var(--warn)"></i>Solo OAI</span>
-                <b>${rc.openai_only || 0} · ${rt.openai_only || 0}t</b>
-              </div>
-            </div>
+            <div class="hero-sub">Última fecha consultada<br>${esc(hc.last_plan_date || "—")}</div>
           </div>
 
           <div class="metrics-2x2">
             <div class="mini-box">
-              <span>API / Warnings</span>
-              <strong>${c.api || 0} / ${c.warn || 0}</strong>
+              <span>Recálculos de plan</span>
+              <strong>${a.plan_recalc || 0}${hc.last_recalc ? ` · ${fmtTime(hc.last_recalc)}` : ""}</strong>
             </div>
             <div class="mini-box">
-              <span>Errores / Último</span>
-              <strong>${c.error || 0} · ${fmtTime(svc.last_seen)}</strong>
+              <span>Cambios en pedidos</span>
+              <strong>${a.order_change || 0}</strong>
             </div>
+            <div class="mini-box">
+              <span>Logins OK / fallidos</span>
+              <strong>${a.login_ok || 0} / ${a.login_fail || 0}</strong>
+            </div>
+            <div class="mini-box">
+              <span>Errores 5xx · Última actividad</span>
+              <strong>${a.http_5xx || 0} · ${fmtTime(svc.last_seen)}</strong>
+            </div>
+          </div>
+
+          <div class="detail-row">
+            Cargas de la app <b>${a.app_load || 0}</b> ·
+            Otras lecturas API <b>${a.read || 0}</b> ·
+            Assets <b>${a.static || 0}</b>
           </div>
         </article>
       `;

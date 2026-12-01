@@ -46,7 +46,7 @@ En Cloudflare Zero Trust, la ruta del túnel del servidor es
 | Variable | Default | Uso |
 |---|---|---|
 | `BASE_PATH` | `/monitor` | Prefijo público; el túnel no lo recorta, el servidor sí |
-| `LOG_TAIL` | `20` | Líneas históricas que se leen al arrancar |
+| `LOG_TAIL` | `200` | Líneas históricas que se leen al arrancar |
 | `DOCKER_GID` | `1003` | GID del grupo dueño de `/var/run/docker.sock` (en `docker-compose.yml`) |
 | `HOST` / `PORT` | `127.0.0.1` / `8004` | Solo para `python server.py` |
 
