@@ -1,0 +1,16 @@
+services:
+  monitor:
+    build: .
+    container_name: dashboard-monitor
+    restart: unless-stopped
+    ports:
+      # Solo loopback: el acceso público entra por Cloudflare Tunnel + Access
+      - "127.0.0.1:8004:8004"
+    # GID del grupo dueño de /var/run/docker.sock en el host (stat -c %g /var/run/docker.sock)
+    group_add:
+      - "${DOCKER_GID:-1003}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      BASE_PATH: /monitor
+      LOG_TAIL: "20"

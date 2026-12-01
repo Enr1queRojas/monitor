@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Ops Command — Live Telemetry</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0d1424;
+      --surface-2: #131d33;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.26);
+      --text: #f1f5f9;
+      --muted: #8b9bb4;
+      --cyan: #38bdf8;
+      --violet: #a78bfa;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #f43f5e;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 15% -10%, rgba(56, 189, 248, 0.08), transparent 40%),
+        radial-gradient(circle at 85% -10%, rgba(167, 139, 250, 0.07), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+      padding: 20px 24px 28px;
+    }
+
+    .shell {
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 14px 18px;
+      background: rgba(13, 20, 36, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 12px var(--ok);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .pill.live {
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .pill.reconnecting {
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.08);
+    }
+
+    .pill.alert-pill.has-alerts {
+      border-color: rgba(244, 63, 94, 0.4);
+      color: #fda4af;
+      background: rgba(244, 63, 94, 0.1);
+    }
+
+    /* Filter Bar */
+    .filters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .filter-btn.active {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--text);
+    }
+
+    /* Service Cards Grid */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 1080px) {
+      .cards-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .svc-name {
+      font-size: 0.96rem;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .svc-role {
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .status-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .status-running {
+      background: rgba(16, 185, 129, 0.12);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .status-reconnecting {
+      background: rgba(245, 158, 11, 0.14);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .hero-metric {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 12px 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .hero-label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .hero-value {
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .hero-sub {
+      font-size: 0.76rem;
+      color: var(--cyan);
+      font-weight: 500;
+    }
+
+    .metrics-2x2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .mini-box {
+      padding: 10px 12px;
+      background: rgba(7, 11, 20, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .mini-box span {
+      display: block;
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .mini-box strong {
+      display: block;
+      margin-top: 3px;
+      font-size: 0.92rem;
+      font-weight: 650;
+    }
+
+    /* Route Tier Breakdown (hcvrp) */
+    .tier-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .tier-bar {
+      height: 8px;
+      width: 100%;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+      display: flex;
+    }
+
+    .seg-shortcut { background: var(--ok); }
+    .seg-hybrid { background: var(--cyan); }
+    .seg-openai { background: var(--warn); }
+
+    .tier-legend {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      font-size: 0.72rem;
+    }
+
+    .tier-item {
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: rgba(7, 11, 20, 0.55);
+      border: 1px solid var(--border);
+    }
+
+    .tier-item b {
+      display: block;
+      font-size: 0.84rem;
+      margin-top: 2px;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
+    /* Workspace Feeds */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 1.45fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 1024px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .panel-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.9rem;
+      font-weight: 650;
+    }
+
+    .stream {
+      max-height: 410px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 4px;
+    }
+
+    .stream::-webkit-scrollbar { width: 6px; }
+    .stream::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 999px;
+    }
+
+    .row-item {
+      display: grid;
+      grid-template-columns: 64px auto 1fr;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(7, 11, 20, 0.5);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+    }
+
+    .row-item.warn {
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.06);
+      color: #fde68a;
+    }
+
+    .row-item.error {
+      border-color: rgba(244, 63, 94, 0.4);
+      background: rgba(244, 63, 94, 0.08);
+      color: #fecdd3;
+    }
+
+    .row-ts { color: var(--muted); }
+
+    .row-svc {
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--cyan);
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+
+    .row-msg {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .empty-state {
+      padding: 24px 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="health-dot"></span>
+        <div>
+          <h1>AI Ops Command</h1>
+          <p>Telemetría en vivo · dbagg · ventasgg · hcvrp</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="pill" id="sync-clock">Sync: --:--:--</span>
+        <span class="pill alert-pill" id="alert-badge">Alertas: 0</span>
+        <span class="pill reconnecting" id="conn-pill">Conectando...</span>
+      </div>
+    </header>
+
+    <nav class="filters" aria-label="Filtrar por servicio">
+      <button class="filter-btn active" data-svc="ALL">Todos los servicios</button>
+      <button class="filter-btn" data-svc="dbagg-dbagg-1">dbagg-dbagg-1</button>
+      <button class="filter-btn" data-svc="ventasgg-sales-bot">ventasgg-sales-bot</button>
+      <button class="filter-btn" data-svc="hcvrp-hcvrp-1">hcvrp-hcvrp-1</button>
+    </nav>
+
+    <section class="cards-grid" id="cards"></section>
+
+    <section class="workspace">
+      <div class="card">
+        <div class="panel-title">
+          <span>Alertas y señales críticas</span>
+          <span class="pill" id="alerts-count-chip">0</span>
+        </div>
+        <div class="stream" id="alerts-feed"></div>
+      </div>
+
+      <div class="card">
+        <div class="panel-title">
+          <span>Flujo de eventos</span>
+          <span class="pill" id="events-count-chip">0</span>
+        </div>
+        <div class="stream" id="events-feed"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let selectedService = "ALL";
+    let latestSnapshot = null;
+
+    const fmtTime = (iso) => {
+      if (!iso) return "--:--:--";
+      const tIdx = iso.indexOf("T");
+      return tIdx >= 0 ? iso.slice(tIdx + 1, tIdx + 9) : iso.slice(0, 8);
+    };
+
+    const esc = (v) =>
+      String(v ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+
+    const statusClass = (st) =>
+      st === "running" ? "status-badge status-running" : "status-badge status-reconnecting";
+
+    function renderDbAggCard(svc) {
+      const db = svc.dbagg || {};
+      const c = svc.counters || {};
+      const gapsText = Object.entries(db.gaps || {})
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(" · ") || "Sin gaps";
+
+      return `
+        <article class="card">
+          <div class="card-top">
+            <div>
+              <div class="svc-name">${esc(svc.name)}</div>
+              <div class="svc-role">Agentic Pipeline · LLM Routing &amp; Extraction</div>
+            </div>
+            <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
+          </div>
+
+          <div class="hero-metric">
+            <div>
+              <div class="hero-label">Tokens procesados</div>
+              <div class="hero-value">${(db.total_tokens || 0).toLocaleString()}</div>
+            </div>
+            <div class="hero-sub">Cache hit ${db.cache_pct ?? 0}%</div>
+          </div>
+
+          <div class="metrics-2x2">
+            <div class="mini-box">
+              <span>Latencia prom / máx</span>
+              <strong>${db.avg_duration_ms ?? 0} / ${db.max_duration_ms ?? 0} ms</strong>
+            </div>
+            <div class="mini-box">
+              <span>Entregas / Aceptados</span>
+              <strong>${c["stage:send_ok"] || 0} / ${c["stage:message_accepted"] || 0}</strong>
+            </div>
+            <div class="mini-box">
+              <span>Gaps (${c["stage:gap_logged"] || 0})</span>
+              <strong>${esc(gapsText)}</strong>
+            </div>
+            <div class="mini-box">
+              <span>Última actividad</span>
+              <strong>${fmtTime(svc.last_seen)}</strong>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderVentasCard(svc) {
+      const c = svc.counters || {};
+      const errs = c.error || 0;
+      return `
+        <article class="card">
+          <div class="card-top">
+            <div>
+              <div class="svc-name">${esc(svc.name)}</div>
+              <div class="svc-role">Sales Bot · WhatsApp &amp; Graph API</div>
+            </div>
+            <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
+          </div>
+
+          <div class="hero-metric">
+            <div>
+              <div class="hero-label">Último heartbeat</div>
+              <div class="hero-value">${fmtTime(svc.last_heartbeat)}</div>
+            </div>
+            <div class="hero-sub">${errs === 0 ? "0 errores" : `${errs} errores`}</div>
+          </div>
+
+          <div class="metrics-2x2">
+            <div class="mini-box">
+              <span>Meta Graph API</span>
+              <strong>${c.meta_api || 0} llamadas</strong>
+            </div>
+            <div class="mini-box">
+              <span>HTTP (sin /health)</span>
+              <strong>${c.http || 0} reqs</strong>
+            </div>
+            <div class="mini-box">
+              <span>Warnings</span>
+              <strong>${c.warn || 0}</strong>
+            </div>
+            <div class="mini-box">
+              <span>Última actividad</span>
+              <strong>${fmtTime(svc.last_seen)}</strong>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderHcvrpCard(svc) {
+      const hc = svc.hcvrp || {};
+      const rc = hc.route_counts || {};
+      const rp = hc.route_pct || {};
+      const rt = hc.route_tokens || {};
+      const c = svc.counters || {};
+
+      const pShort = rp.shortcut_0tok ?? 0;
+      const pHybrid = rp.jev_plus_openai ?? 0;
+      const pOpenai = rp.openai_only ?? 0;
+
+      return `
+        <article class="card">
+          <div class="card-top">
+            <div>
+              <div class="svc-name">${esc(svc.name)}</div>
+              <div class="svc-role">Route Planner · Cost Tier &amp; API</div>
+            </div>
+            <span class="${statusClass(svc.status)}">${esc(svc.status)}</span>
+          </div>
+
+          <div class="hero-metric">
+            <div>
+              <div class="hero-label">Rutas por atajo (0 tok)</div>
+              <div class="hero-value">${pShort}%</div>
+            </div>
+            <div class="hero-sub">${(hc.total_tokens || 0).toLocaleString()} tok total</div>
+          </div>
+
+          <div class="tier-stack">
+            <div class="tier-bar" title="Distribución de rutas">
+              <div class="seg-shortcut" style="width:${pShort}%"></div>
+              <div class="seg-hybrid" style="width:${pHybrid}%"></div>
+              <div class="seg-openai" style="width:${pOpenai}%"></div>
+            </div>
+            <div class="tier-legend">
+              <div class="tier-item">
+                <span><i class="dot" style="background:var(--ok)"></i>Atajo (0t)</span>
+                <b>${rc.shortcut_0tok || 0} · ${pShort}%</b>
+              </div>
+              <div class="tier-item">
+                <span><i class="dot" style="background:var(--cyan)"></i>JEV+OAI</span>
+                <b>${rc.jev_plus_openai || 0} · ${rt.jev_plus_openai || 0}t</b>
+              </div>
+              <div class="tier-item">
+                <span><i class="dot" style="background:var(--warn)"></i>Solo OAI</span>
+                <b>${rc.openai_only || 0} · ${rt.openai_only || 0}t</b>
+              </div>
+            </div>
+          </div>
+
+          <div class="metrics-2x2">
+            <div class="mini-box">
+              <span>API / Warnings</span>
+              <strong>${c.api || 0} / ${c.warn || 0}</strong>
+            </div>
+            <div class="mini-box">
+              <span>Errores / Último</span>
+              <strong>${c.error || 0} · ${fmtTime(svc.last_seen)}</strong>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderFeed(targetId, countId, list, emptyMsg) {
+      const filtered =
+        selectedService === "ALL"
+          ? list || []
+          : (list || []).filter((item) => item.service === selectedService);
+
+      document.getElementById(countId).textContent = filtered.length;
+      const container = document.getElementById(targetId);
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="empty-state">${esc(emptyMsg)}</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered
+        .slice()
+        .reverse()
+        .map((ev) => {
+          const sev = ev.severity || "info";
+          const text = ev.alert || ev.summary || "";
+          return `
+            <div class="row-item ${esc(sev)}">
+              <span class="row-ts">${fmtTime(ev.ts)}</span>
+              <span class="row-svc">${esc(ev.service)}</span>
+              <span class="row-msg" title="${esc(text)}">${esc(text)}</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderAll(snap) {
+      if (!snap || !snap.services) return;
+      latestSnapshot = snap;
+
+      document.getElementById("sync-clock").textContent = `Sync: ${fmtTime(snap.ts)}`;
+
+      const allAlerts = snap.alerts || [];
+      const alertBadge = document.getElementById("alert-badge");
+      alertBadge.textContent = `Alertas: ${allAlerts.length}`;
+      alertBadge.className =
+        allAlerts.length > 0 ? "pill alert-pill has-alerts" : "pill alert-pill";
+
+      const services = Object.values(snap.services).filter((s) =>
+        selectedService === "ALL" ? true : s.name === selectedService
+      );
+
+      document.getElementById("cards").innerHTML = services
+        .map((svc) => {
+          if (svc.name === "dbagg-dbagg-1") return renderDbAggCard(svc);
+          if (svc.name === "ventasgg-sales-bot") return renderVentasCard(svc);
+          return renderHcvrpCard(svc);
+        })
+        .join("");
+
+      renderFeed("alerts-feed", "alerts-count-chip", snap.alerts, "Sin alertas críticas.");
+      renderFeed("events-feed", "events-count-chip", snap.events, "Esperando eventos...");
+    }
+
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedService = btn.dataset.svc || "ALL";
+        if (latestSnapshot) renderAll(latestSnapshot);
+      });
+    });
+
+    // Rutas relativas: funcionan en http://127.0.0.1:8004/ y en https://proadel.app/monitor/
+    fetch("api/snapshot")
+      .then((r) => r.json())
+      .then(renderAll)
+      .catch(() => {});
+
+    const connPill = document.getElementById("conn-pill");
+    const healthDot = document.getElementById("health-dot");
+    const es = new EventSource("api/stream");
+
+    es.onopen = () => {
+      connPill.textContent = "En vivo · SSE";
+      connPill.className = "pill live";
+      healthDot.style.background = "var(--ok)";
+      healthDot.style.boxShadow = "0 0 12px var(--ok)";
+    };
+
+    es.onerror = () => {
+      connPill.textContent = "Reconectando...";
+      connPill.className = "pill reconnecting";
+      healthDot.style.background = "var(--warn)";
+      healthDot.style.boxShadow = "0 0 12px var(--warn)";
+    };
+
+    es.onmessage = (evt) => {
+      try {
+        const payload = JSON.parse(evt.data);
+        if (payload.type === "snapshot" && payload.data) {
+          renderAll(payload.data);
+        }
+      } catch (_) {}
+    };
+  </script>
+</body>
+</html>
