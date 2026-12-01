@@ -14,9 +14,11 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 
 from analytics import AnalyticsCache
 from history import History
+from host_stats import HostSampler
 from local_log_reader import read_history, start_log_readers
 from parsers import now_iso, parse_line
 from state import DEFAULT_SERVICES, MonitorState
+from vm_analytics import build_vm
 
 log = logging.getLogger("monitor")
 
@@ -46,8 +48,25 @@ class StripPrefixMiddleware:
 store = MonitorState(services=list(DEFAULT_SERVICES))
 # Historia propia: Docker borra los logs al recrear un contenedor
 history = History(os.getenv("MONITOR_DB", str(Path(__file__).parent / "data" / "monitor.db")))
-analytics = AnalyticsCache(history, ttl=float(os.getenv("ANALYTICS_TTL", "15")))
 LOG_TAIL = int(os.getenv("LOG_TAIL", "200"))
+# Desempeño de la VM: /proc del host + docker stats; cada muestra refresca el SSE
+host = HostSampler(
+    history,
+    interval=float(os.getenv("HOST_INTERVAL", "10")),
+    docker_interval=float(os.getenv("DOCKER_STATS_INTERVAL", "30")),
+    on_sample=lambda: _schedule_broadcast(),
+)
+analytics = AnalyticsCache(
+    history,
+    ttl=float(os.getenv("ANALYTICS_TTL", "15")),
+    extra={"vm": lambda h: build_vm(h, host)},
+)
+
+
+def _snapshot() -> dict[str, Any]:
+    snap = store.snapshot()
+    snap["vm"] = host.current()
+    return snap
 
 _loop: asyncio.AbstractEventLoop | None = None
 _subscribers: set[asyncio.Queue[str]] = set()
@@ -58,7 +77,7 @@ _ready = threading.Event()
 
 
 async def _broadcast_snapshot() -> None:
-    payload = json.dumps({"type": "snapshot", "data": store.snapshot()}, default=str)
+    payload = json.dumps({"type": "snapshot", "data": _snapshot()}, default=str)
     with _subscribers_lock:
         targets = list(_subscribers)
 
@@ -170,6 +189,7 @@ async def lifespan(_app: FastAPI):
     _loop = asyncio.get_running_loop()
     threading.Thread(target=_bootstrap, daemon=True, name="bootstrap").start()
     threading.Thread(target=_flusher, daemon=True, name="history-flush").start()
+    host.start()
     yield
     history.flush()
 
@@ -200,7 +220,7 @@ def get_analytics(service: str) -> JSONResponse:
 
 @app.get("/api/snapshot")
 async def get_snapshot() -> JSONResponse:
-    return JSONResponse(content=store.snapshot())
+    return JSONResponse(content=_snapshot(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/stream")
@@ -211,7 +231,7 @@ async def stream_events(request: Request) -> StreamingResponse:
 
     async def event_generator():
         try:
-            initial = json.dumps({"type": "snapshot", "data": store.snapshot()}, default=str)
+            initial = json.dumps({"type": "snapshot", "data": _snapshot()}, default=str)
             yield f"data: {initial}\n\n"
 
             while True:

@@ -7,6 +7,12 @@ transmite al navegador por SSE. Cada app tiene además una vista de detalle a pa
 costo total / 30 días / mes en curso, reparto por camino (atajo, solo JEV, JEV + OpenAI,
 fallback OpenAI), disponibilidad, webhooks rechazados, uso del planeador, etc.
 
+La vista **VM · servidor** (tira arriba de las tarjetas o `#vm`) mide la VM para decidir si caben
+más servicios: CPU (p95 y picos), RAM sin caché, disco, carga por vCPU, saturación PSI (tiempo que
+los procesos esperan CPU/RAM/disco), CPU y RAM por contenedor, lo que ocupa Docker en disco y una
+estimación de cuántos servicios como los actuales caben antes de los umbrales cómodos
+(CPU 70 %, RAM 80 %, disco 85 %).
+
 Se publica en **https://proadel.app/monitor**, protegido con Cloudflare Access.
 
 ## Arquitectura
@@ -18,14 +24,15 @@ navegador ──▶ Cloudflare Access ──▶ Cloudflare Tunnel (cloudflared e
 
 | Archivo | Qué hace |
 |---|---|
-| `server.py` | FastAPI: `index.html`, `/api/snapshot`, `/api/stream` (SSE), `/api/analytics/{servicio}` y `/health` |
+| `server.py` | FastAPI: `index.html`, `/api/snapshot`, `/api/stream` (SSE), `/api/analytics/{servicio}` (también `vm`) y `/health` |
 | `local_log_reader.py` | Lee la historia de Docker y sigue `docker logs -f` por contenedor sin duplicar |
 | `history.py` | Historia persistente en SQLite (`/data/monitor.db`); health checks compactados por minuto |
 | `analytics.py` | Indicadores por app para la vista de detalle (30 días, mes en curso, histórico) |
 | `pricing.py` | Precios por modelo, costo por llamada, caminos de dbagg y zona horaria |
 | `parsers.py` | Convierte cada línea de log en un evento con severidad y alerta |
 | `state.py` | Resumen en vivo por servicio (últimas `LOG_TAIL` líneas + lo nuevo) |
-| `docker_stats.py` | CPU/RAM con `docker stats` (aún no conectado al servidor) |
+| `host_stats.py` | Muestrea la VM (`/proc` del host, disco, `docker stats`, `docker system df`) y guarda un agregado por minuto |
+| `vm_analytics.py` | Indicadores de la vista VM: veredicto, umbrales, series 24 h / 7 días, contenedores, espacio estimado |
 
 ## Despliegue en el servidor
 
@@ -57,6 +64,8 @@ En Cloudflare Zero Trust, la ruta del túnel del servidor es
 | `MONITOR_TZ` | `America/Mexico_City` | Zona horaria para días, mes en curso y hora del día |
 | `PRICES_JSON` | precios públicos | USD por 1M tokens por modelo/proveedor, p. ej. `{"jev": {"input": 0.05, "output": 0.1}}` |
 | `VENTAS_MODEL` | `gpt-4.1-mini` | Modelo supuesto para el costo del agente de ventasgg (no lo registra) |
+| `HOST_INTERVAL` | `10` | Segundos entre muestras de CPU/RAM/disco de la VM |
+| `DOCKER_STATS_INTERVAL` | `30` | Segundos entre lecturas de `docker stats` por contenedor |
 | `ANALYTICS_TTL` | `15` | Segundos que se cachea cada cálculo de indicadores |
 | `DOCKER_GID` | `1003` | GID del grupo dueño de `/var/run/docker.sock` (en `docker-compose.yml`) |
 | `HOST` / `PORT` | `127.0.0.1` / `8004` | Solo para `python server.py` |
@@ -86,3 +95,10 @@ si tiene costo de infraestructura, ajústalo con `PRICES_JSON`.
 
 Montar `/var/run/docker.sock` da al contenedor control total de Docker en el host (equivale a
 root). Por eso el puerto solo escucha en `127.0.0.1` y el acceso público pasa por Cloudflare Access.
+
+## Medición de la VM
+
+No requiere montajes extra: dentro del contenedor `/proc/stat`, `/proc/meminfo`, `/proc/loadavg` y
+`/proc/pressure/*` son los del host, y el volumen `/data` vive en el disco raíz, así que `statvfs`
+reporta ese disco. La historia (un registro por minuto, 30 días) va en las tablas `vm_minutes` y
+`container_minutes` de la misma SQLite. En Windows/macOS no hay `/proc` y la vista VM queda vacía.

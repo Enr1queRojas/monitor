@@ -609,6 +609,36 @@
       padding-top: 10px;
     }
 
+    /* Tira de la VM (vista general) */
+    .vm-strip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      display: grid;
+      grid-template-columns: minmax(180px, auto) repeat(4, minmax(0, 1fr)) auto;
+      gap: 20px;
+      align-items: center;
+      cursor: pointer;
+    }
+    .vm-strip:hover { border-color: var(--border-strong); }
+    @media (max-width: 1080px) { .vm-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .vm-title b { display: block; font-size: 0.92rem; font-weight: 650; }
+    .vm-title span { font-size: 0.72rem; color: var(--muted); }
+    .meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.74rem; color: var(--muted); }
+    .meter-top b { color: var(--text); font-size: 0.95rem; font-weight: 650; }
+    .meter { position: relative; height: 8px; border-radius: 999px; background: var(--surface-2); margin-top: 6px; }
+    .meter-fill { height: 100%; border-radius: 999px; background: var(--s1); min-width: 2px; }
+    .meter-mark { position: absolute; top: -3px; width: 2px; height: 14px; border-radius: 1px; background: var(--muted); }
+    .meter-sub { display: flex; justify-content: space-between; gap: 6px; align-items: center; font-size: 0.68rem; color: var(--muted); margin-top: 5px; min-height: 18px; }
+
+    /* Líneas */
+    .chart .thr { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.7; }
+    .chart .thr-label { fill: var(--muted); font-size: 10px; }
+    .chart .xhair { stroke: var(--muted); stroke-width: 1; }
+    .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+
     /* Tooltip */
     #tip {
       position: fixed;
@@ -653,8 +683,10 @@
       <button class="filter-btn" data-svc="dbagg-dbagg-1">dbagg-dbagg-1</button>
       <button class="filter-btn" data-svc="ventasgg-sales-bot">ventasgg-sales-bot</button>
       <button class="filter-btn" data-svc="hcvrp-hcvrp-1">hcvrp-hcvrp-1</button>
+      <button class="filter-btn" data-svc="vm">VM · servidor</button>
     </nav>
 
+    <section class="vm-strip" id="vm-strip" role="button" tabindex="0" aria-label="Ver desempeño de la VM"></section>
     <section class="cards-grid" id="cards"></section>
 
     <section id="detail" hidden></section>
@@ -687,6 +719,7 @@
     let detailTimer = null;
 
     const SERVICES = ["dbagg-dbagg-1", "ventasgg-sales-bot", "hcvrp-hcvrp-1"];
+    const VIEWS = [...SERVICES, "vm"];
     const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
     const TIER_KEYS = ["atajo", "jev", "jev_openai", "openai"];
     const TIER_LABELS = {
@@ -750,6 +783,7 @@
         case "s": return `${Number(v).toFixed(1)} s`;
         case "min": return v >= 60 ? `${Math.floor(v / 60)} h ${Math.round(v % 60)} min` : `${Math.round(v)} min`;
         case "num2": return Number(v).toFixed(2);
+        case "bytes": return v >= 1e9 ? `${(v / 1e9).toFixed(1)} GB` : `${Math.round(v / 1e6)} MB`;
         case "ts": return fmtTime(v);
         default: return String(v);
       }
@@ -974,6 +1008,47 @@
       `;
     }
 
+    // ---------- tira de la VM ----------
+    const vmStrip = document.getElementById("vm-strip");
+    vmStrip.hidden = true;
+
+    function meterHTML(label, value, pct, limit, warn, sub) {
+      const st = pct >= limit ? "critical" : pct >= warn ? "warning" : null;
+      return `
+        <div>
+          <div class="meter-top"><span>${esc(label)}</span><b>${esc(value)}</b></div>
+          <div class="meter" role="img" aria-label="${esc(label)}: ${esc(value)}, umbral ${limit}%">
+            <div class="meter-fill" style="width:${Math.min(100, Math.max(0, pct))}%"></div>
+            <span class="meter-mark" style="left:calc(${limit}% - 1px)" title="Umbral cómodo ${limit}%"></span>
+          </div>
+          <div class="meter-sub"><span>${esc(sub)}</span>${st ? statusPill(st) : ""}</div>
+        </div>`;
+    }
+
+    function renderVmStrip(vm) {
+      if (selectedService !== "ALL") return;
+      vmStrip.hidden = false;
+      if (!vm) {
+        vmStrip.innerHTML = `<div class="vm-title"><b>VM · servidor</b><span>Midiendo CPU, RAM y disco…</span></div>`;
+        return;
+      }
+      const gb = (b) => `${(b / 1e9).toFixed(1)} GB`;
+      const memPct = (vm.mem_used / vm.mem_total) * 100;
+      const diskPct = (vm.disk_used / vm.disk_total) * 100;
+      const loadPc = vm.load15 / vm.ncpu;
+      const n = Object.keys(vm.containers || {}).length;
+      vmStrip.innerHTML = `
+        <div class="vm-title"><b>VM · servidor</b><span>${vm.ncpu} vCPU · ${gb(vm.mem_total)} RAM · ${n} contenedores</span></div>
+        ${meterHTML("CPU ahora", fmtVal(vm.cpu, "pct"), vm.cpu, 70, 50, `iowait ${fmtVal(vm.iowait, "pct")}`)}
+        ${meterHTML("RAM", fmtVal(memPct, "pct"), memPct, 80, 65, `${gb(vm.mem_used)} de ${gb(vm.mem_total)}`)}
+        ${meterHTML("Disco", fmtVal(diskPct, "pct"), diskPct, 85, 75, `libres ${gb(vm.disk_total - vm.disk_used)}`)}
+        ${meterHTML("Carga 15 min / vCPU", loadPc.toFixed(2), loadPc * 100, 100, 70, `espera PSI ${fmtVal(Math.max(vm.psi_cpu, vm.psi_mem, vm.psi_io), "pct")}`)}
+        <div class="card-cta">Ver detalle →</div>`;
+    }
+
+    vmStrip.addEventListener("click", () => setView("vm"));
+    vmStrip.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setView("vm"); } });
+
     function renderFeed(targetId, countId, list, emptyMsg) {
       const filtered =
         selectedService === "ALL"
@@ -1017,6 +1092,7 @@
       alertBadge.className =
         allAlerts.length > 0 ? "pill alert-pill has-alerts" : "pill alert-pill";
 
+      renderVmStrip(snap.vm);
       if (selectedService === "ALL") {
         document.getElementById("cards").innerHTML = Object.values(snap.services)
           .map((svc) => {
@@ -1244,6 +1320,100 @@
       };
     }
 
+    /**
+     * Líneas (un solo eje) con umbrales punteados, crosshair y tooltip.
+     * x: ISO UTC por punto; series: [{label, values (null = sin datos), color}]
+     */
+    function drawLines(el, { x, xFmt, series, fmt, max, thresholds = [] }) {
+      const W = Math.max(280, el.clientWidth);
+      const H = 220, padL = 44, padR = 10, padT = 12, padB = 26;
+      const n = x.length;
+      const all = series.flatMap((s) => s.values.filter((v) => v !== null));
+      const { ticks, top, step } = niceTicks(max ?? Math.max(1, ...all), 4);
+      const px = (i) => padL + ((W - padL - padR) * i) / Math.max(1, n - 1);
+      const y = (v) => padT + (H - padT - padB) * (1 - v / top);
+      const dates = x.map((t) => new Date(t));
+
+      let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Gráfica de líneas">`;
+      ticks.forEach((t) => {
+        svg += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(t)}" y2="${y(t)}"/>`;
+        svg += `<text class="tick" x="${padL - 6}" y="${y(t) + 3.5}" text-anchor="end">${esc(axisLabel(t, fmt, step))}</text>`;
+      });
+      // Marcas de tiempo: cada 4 h (24 h) o a medianoche local (7 días)
+      let lastLabelX = -1e9;
+      dates.forEach((d, i) => {
+        const hit = xFmt === "time" ? d.getMinutes() < 5 && d.getHours() % 4 === 0 : d.getHours() === 0;
+        if (!hit || px(i) - lastLabelX < 46) return;
+        lastLabelX = px(i);
+        const lab = xFmt === "time"
+          ? `${String(d.getHours()).padStart(2, "0")}:00`
+          : d.toLocaleDateString("es-MX", { weekday: "short", day: "2-digit" });
+        svg += `<text class="tick" x="${px(i)}" y="${H - 8}" text-anchor="middle">${esc(lab)}</text>`;
+      });
+      svg += `<line class="baseline" x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}"/>`;
+      thresholds.forEach((t) => {
+        if (t.value > top) return;
+        svg += `<line class="thr" x1="${padL}" x2="${W - padR}" y1="${y(t.value)}" y2="${y(t.value)}"/>`;
+        svg += `<text class="thr-label" x="${W - padR}" y="${y(t.value) - 4}" text-anchor="end">${esc(t.label)}</text>`;
+      });
+      series.forEach((s) => {
+        let d = "", open = false;
+        s.values.forEach((v, i) => {
+          if (v === null) { open = false; return; }
+          d += `${open ? "L" : "M"}${px(i).toFixed(1)},${y(v).toFixed(1)}`;
+          open = true;
+        });
+        svg += `<path class="line" d="${d}" stroke="${s.color}"/>`;
+        // Puntos aislados (entre dos huecos) no dibujan línea: se marcan con un punto
+        s.values.forEach((v, i) => {
+          if (v !== null && (s.values[i - 1] ?? null) === null && (s.values[i + 1] ?? null) === null) {
+            svg += `<circle cx="${px(i)}" cy="${y(v)}" r="2.5" fill="${s.color}"/>`;
+          }
+        });
+      });
+      svg += `<line class="xhair" x1="0" x2="0" y1="${padT}" y2="${H - padB}" visibility="hidden"/>`;
+      svg += `<rect class="hit" x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent"/>`;
+      svg += "</svg>";
+      el.innerHTML = svg;
+
+      const hair = el.querySelector(".xhair");
+      const hitEl = el.querySelector(".hit");
+      hitEl.addEventListener("mousemove", (evt) => {
+        const r = hitEl.getBoundingClientRect();
+        const i = Math.max(0, Math.min(n - 1, Math.round(((evt.clientX - r.left) / r.width) * (n - 1))));
+        hair.setAttribute("x1", px(i));
+        hair.setAttribute("x2", px(i));
+        hair.setAttribute("visibility", "visible");
+        const d = dates[i];
+        const title = xFmt === "time"
+          ? d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false })
+          : d.toLocaleString("es-MX", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+        const noData = series.every((s) => s.values[i] === null);
+        showTip(evt, title, noData
+          ? [{ value: "sin datos", label: "" }]
+          : series.map((s) => ({ color: s.color, value: fmtVal(s.values[i], fmt), label: s.label })));
+      });
+      hitEl.addEventListener("mouseleave", () => { hair.setAttribute("visibility", "hidden"); hideTip(); });
+    }
+
+    function sectionLines(sec) {
+      const series = sec.series.map((s, i) => ({ ...s, color: SERIES[i % SERIES.length] }));
+      const legend = series.length > 1 ? legendHTML(series) : "";
+      const rows = sec.x
+        .map((t, i) => [t, ...series.map((s) => s.values[i])])
+        .filter((r) => r.slice(1).some((v) => v !== null))
+        .reverse();
+      return {
+        html: `${legend}<div class="chart"></div>`,
+        table: tableHTML(
+          [{ label: "Hora", fmt: "ts" }, ...series.map((s) => ({ label: s.label, fmt: sec.fmt }))],
+          rows,
+          "Aún sin mediciones en este periodo.",
+        ),
+        draw: (el) => drawLines(el, { x: sec.x, xFmt: sec.x_fmt, series, fmt: sec.fmt, max: sec.max, thresholds: sec.thresholds }),
+      };
+    }
+
     function sectionTable(sec) {
       return { html: tableHTML(sec.columns, sec.rows, sec.empty) };
     }
@@ -1254,6 +1424,7 @@
       segbar: sectionSegbar,
       hbars: sectionHbars,
       table: sectionTable,
+      lines: sectionLines,
     };
 
     // ---------- vista de detalle ----------
@@ -1295,10 +1466,10 @@
           <button class="back-btn" type="button" data-back>← Todos</button>
           <div class="grow">
             <h2>${esc(data.title || data.service)}</h2>
-            <p>Historia desde ${esc(fmtDate(cov.first))} · ${fmtNum(cov.lines)} líneas guardadas · hora local ${esc(data.tz)}</p>
+            <p>Historia desde ${esc(fmtDate(cov.first))} · ${cov.label ? esc(cov.label) : `${fmtNum(cov.lines)} líneas guardadas`} · hora local ${esc(data.tz)}</p>
           </div>
           <span class="refresh-note" id="detail-refresh">Actualizado ${esc(fmtTime(data.generated_at))}</span>
-          <span id="detail-status" class="${statusClass(svc?.status)}">${esc(svc?.status || "—")}</span>
+          <span id="detail-status" class="${statusClass(svc?.status || data.status)}">${esc(svc?.status || data.status || "—")}</span>
         </div>
         <div class="kpi-grid">${kpis}</div>
         <div class="dgrid">${sections}</div>
@@ -1356,13 +1527,14 @@
     }
 
     function applyView(svc) {
-      selectedService = SERVICES.includes(svc) ? svc : "ALL";
+      selectedService = VIEWS.includes(svc) ? svc : "ALL";
       document.querySelectorAll(".filter-btn").forEach((b) => {
         b.classList.toggle("active", (b.dataset.svc || "ALL") === selectedService);
       });
       clearInterval(detailTimer);
       hideTip();
       const cards = document.getElementById("cards");
+      vmStrip.hidden = selectedService !== "ALL";
       if (selectedService === "ALL") {
         detailEl.hidden = true;
         cards.hidden = false;

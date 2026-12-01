@@ -53,6 +53,19 @@ class History:
                 " service TEXT NOT NULL, minute TEXT NOT NULL, n INTEGER NOT NULL, last_ts TEXT NOT NULL,"
                 " PRIMARY KEY (service, minute)) WITHOUT ROWID"
             )
+            # Desempeño de la VM (host_stats.py): un agregado por minuto, minutos en UTC
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS vm_minutes ("
+                " minute TEXT PRIMARY KEY, cpu_avg REAL, cpu_max REAL, iowait REAL, steal REAL,"
+                " mem_used INTEGER, mem_total INTEGER, swap_used INTEGER, load1 REAL,"
+                " psi_cpu REAL, psi_mem REAL, psi_io REAL, disk_used INTEGER, disk_total INTEGER"
+                ") WITHOUT ROWID"
+            )
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS container_minutes ("
+                " container TEXT NOT NULL, minute TEXT NOT NULL, cpu_avg REAL, cpu_max REAL, mem INTEGER,"
+                " PRIMARY KEY (minute, container)) WITHOUT ROWID"
+            )
             c.commit()
 
     # --- escritura ---------------------------------------------------------
@@ -75,6 +88,31 @@ class History:
                 (service, ts[:16], ts),
             )
             self._maybe_commit()
+
+    _VM_COLS = (
+        "minute", "cpu_avg", "cpu_max", "iowait", "steal", "mem_used", "mem_total", "swap_used",
+        "load1", "psi_cpu", "psi_mem", "psi_io", "disk_used", "disk_total",
+    )
+
+    def add_host_minute(self, vm_row: dict, container_rows: list[tuple]) -> None:
+        with self._lock:
+            self._conn.execute(
+                f"INSERT OR REPLACE INTO vm_minutes ({', '.join(self._VM_COLS)})"
+                f" VALUES ({', '.join('?' * len(self._VM_COLS))})",
+                [vm_row[k] for k in self._VM_COLS],
+            )
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO container_minutes (container, minute, cpu_avg, cpu_max, mem)"
+                " VALUES (?, ?, ?, ?, ?)",
+                container_rows,
+            )
+            self._conn.commit()
+
+    def prune_host(self, before_minute: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM vm_minutes WHERE minute < ?", (before_minute,))
+            self._conn.execute("DELETE FROM container_minutes WHERE minute < ?", (before_minute,))
+            self._conn.commit()
 
     def _maybe_commit(self) -> None:
         self._pending += 1
@@ -125,6 +163,22 @@ class History:
             args.append(since[:16])
         with self._lock:
             return self._conn.execute(q + " ORDER BY minute", args).fetchall()
+
+    def vm_minutes(self, since: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {', '.join(self._VM_COLS)} FROM vm_minutes WHERE minute >= ? ORDER BY minute",
+                (since[:16],),
+            ).fetchall()
+        return [dict(zip(self._VM_COLS, r)) for r in rows]
+
+    def container_minutes(self, since: str) -> list[tuple[str, str, float, float, int]]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT container, minute, cpu_avg, cpu_max, mem FROM container_minutes"
+                " WHERE minute >= ? ORDER BY minute",
+                (since[:16],),
+            ).fetchall()
 
     def heartbeat_summary(self, service: str, since: str) -> tuple[str | None, int]:
         with self._lock:

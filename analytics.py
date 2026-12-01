@@ -4,8 +4,8 @@ Indicadores por aplicación calculados sobre la historia persistente (history.py
 Cada `build_*` devuelve el mismo esquema, que el front pinta de forma genérica:
   {service, generated_at, tz, coverage, notes, kpis: [...], sections: [...]}
 
-Tipos de sección: segbar, stacked_daily, columns, hbars, table.
-Formatos (fmt): usd, int, pct, ms, s, tok, ts, date, text.
+Tipos de sección: segbar, stacked_daily, columns, hbars, table, lines (vm_analytics.py).
+Formatos (fmt): usd, int, pct, ms, s, tok, ts, date, text, bytes, num2.
 """
 
 import re
@@ -1047,14 +1047,20 @@ BUILDERS: dict[str, Callable[[History], dict[str, Any]]] = {
 
 
 class AnalyticsCache:
-    def __init__(self, history: History, ttl: float = 15.0) -> None:
+    def __init__(
+        self,
+        history: History,
+        ttl: float = 15.0,
+        extra: dict[str, Callable[[History], dict[str, Any]]] | None = None,
+    ) -> None:
         self._history = history
         self._ttl = ttl
+        self._builders = {**BUILDERS, **(extra or {})}
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def get(self, service: str) -> dict[str, Any] | None:
-        builder = BUILDERS.get(service)
+        builder = self._builders.get(service)
         if not builder:
             return None
         with self._lock:
